@@ -126,7 +126,8 @@ def save(kite, today: date, root: Path = ROOT, now_fn=lambda: datetime.now(IST),
             tmp = path.with_suffix(".tmp")
             tmp.write_bytes(raw)
             os.replace(tmp, path)
-            e["files"][path.name] = {"candles": len(rows), "first": rows[0]["date"].isoformat(),
+            e["files"][path.name] = {"strike": r.get("strike"), "type": r.get("instrument_type"),
+                                     "candles": len(rows), "first": rows[0]["date"].isoformat(),
                                      "last": rows[-1]["date"].isoformat(), "sha256": hashlib.sha256(raw).hexdigest()}
         e["contracts"] += 1
         e["candles"] += len(rows)

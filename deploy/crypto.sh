@@ -28,6 +28,11 @@ fi
 if [ ! -t 1 ]; then
   PYTHONPATH=. setsid nohup timeout 300 .venv/bin/python -u run_news.py tick >>logs/news.log 2>&1 </dev/null &
 fi
+# The expiry-day straddle, replayed from the option minutes saved on login days (trading/fno/straddle_replay.py),
+# once the saver has finished; each expiry is written once.
+if [ ! -t 1 ] && ! pgrep -f save_expiring_options >/dev/null; then
+  PYTHONPATH=. setsid nohup timeout 600 .venv/bin/python -m trading.fno.straddle_replay >>logs/straddle-replay.log 2>&1 </dev/null &
+fi
 if pgrep -f "run_crypto.py live" >/dev/null; then
   [ -t 1 ] && echo "the crypto recorder is running:  tail -5 logs/crypto-live.log"
   exit 0

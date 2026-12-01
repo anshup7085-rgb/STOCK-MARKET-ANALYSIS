@@ -60,7 +60,9 @@ Nothing has a measured edge. The correct trading output today is **NO TRADE**.
 
 ## Next, in order
 
-1. **The expiry-day straddle, followed forward on paper** (Tuesdays, `research/INTRADAY_LOG.md` step 34).
+1. **The expiry-day straddle, followed forward on paper** (Tuesdays, `research/INTRADAY_LOG.md` step 34), and from
+   1 Dec also **replayed from saved minutes** (`trading/fno/straddle_replay.py`, step 54): a login at any time on the
+   expiry day is enough for that day's record.
 2. **Momentum and the opening gap** on ten years of NIFTY minutes (steps 9 and 15): they need one `morning`.
 3. **Market Lab** (`research/BLUEPRINT.md`): the crypto head runs (steps 31 to 44; the futures desk found no
    edge after costs); the themes page (27 Nov), the human desk (27 Nov) and the news lab (1 Dec, `run_news.py`) are

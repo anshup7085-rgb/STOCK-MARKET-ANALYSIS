@@ -48,6 +48,11 @@ def lines() -> list[str]:
     sx = [r for r in sm if r["type"] == "XP_EXIT"]
     out.append(f"option-buying book: last active {last_asof(sm)}; {len(sx)} trades, net Rs{sum(r['payload']['net'] for r in sx):+,.0f}")
     out.append(f"Kite runners now: {'running' if running('fno explore run') else 'not running'}")
+    from trading.fno import straddle_replay
+    rp = straddle_replay.summary(ROOT / "state" / "fno_replay")
+    out.append(f"expiry straddle, replayed from saved minutes: {rp['trades']} expiry day(s), net Rs{rp['net']:+,.0f} "
+               f"(Rs{rp['net_cautious']:+,.0f} at the cautious spread); missed {len(rp['missed'])}"
+               + (f" (last {rp['missed'][-1]})" if rp["missed"] else ""))
     mins = sorted(p.name[:4] for p in (ROOT / "state" / "index_minutes" / "NIFTY_50").glob("*.csv.gz"))
     out.append(f"NIFTY minutes on disk: {mins[0] + ' to ' + mins[-1] if mins else 'none yet (needs one `morning`)'}")
     # the brains

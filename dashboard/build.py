@@ -189,6 +189,14 @@ def books(root: Path) -> list[str]:
         cls = "up" if total > 0 else "down" if total < 0 else ""
         rows.append(f"<tr><td>{label}</td><td class=num>{n}</td><td class='num {cls}'>{rupees(total)}</td>"
                     f"<td class=num>{rupees(today)}</td><td class=num>{'' if not cap else f'₹{cap + total:,.0f}'}</td></tr>")
+    from trading.fno import straddle_replay
+    rp = straddle_replay.summary(root / "state" / "fno_replay")
+    if rp["trades"] or rp["missed"]:
+        cls = "up" if rp["net"] > 0 else "down" if rp["net"] < 0 else ""
+        rows.append(f"<tr><td>Expiry straddle, replayed<div class=muted>from saved minutes, 0.2% spread; "
+                    f"{len(rp['missed'])} expiry day(s) missed (no login that day)</div></td><td class=num>{rp['trades']}</td>"
+                    f"<td class='num {cls}'>{rupees(rp['net'])}</td><td class=num></td>"
+                    f"<td class=muted>at 0.5%: {rupees(rp['net_cautious'])}</td></tr>")
     v = records(root / "state" / "paper_fno" / "journal.jsonl", "fno-paper")
     settled = [r["payload"]["net"] for r in v if r["type"] == "FNO_SETTLED"]
     if v:

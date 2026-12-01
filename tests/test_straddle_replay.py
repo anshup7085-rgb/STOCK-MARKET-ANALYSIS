@@ -1,0 +1,113 @@
+"""
+trading/fno/straddle_replay.py on made-up saved minutes: the at-the-money strike is found by put-call parity;
+a quiet expiry afternoon ends at the 15:15 square-off with a profit and a sharp move ends at the stop; the
+cautious spread costs more; an expiry day whose minutes were never saved is marked missed once; future
+expiries and the held-back years are not read; a live paper trade of the same day is shown beside it.
+Run: PYTHONPATH=. python tests/test_straddle_replay.py
+"""
+
+from __future__ import annotations
+
+import csv
+import gzip
+import io
+import json
+import tempfile
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+from market.config import IST
+from trading.fno import straddle_replay as sr
+
+STRIKES = (25950, 26000, 26050)
+
+
+def _spot(t: datetime, jump_at: str | None) -> float:
+    s = 26010.0
+    if jump_at and t.strftime("%H:%M") >= jump_at:
+        s += 300.0
+    return s
+
+
+def _write(folder: Path, day: date, jump_at: str | None = None, sessions=(0,), manifest=True) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    files = {}
+    for k in STRIKES:
+        for right in ("CE", "PE"):
+            buf = io.StringIO()
+            w = csv.writer(buf)
+            w.writerow(["time", "open", "high", "low", "close", "volume", "oi"])
+            for back in sessions:
+                d = day - timedelta(days=back)
+                t = datetime(d.year, d.month, d.day, 9, 15, tzinfo=IST)
+                while t.strftime("%H:%M") <= "15:29":
+                    s = _spot(t, jump_at if back == 0 else None)
+                    left = (datetime(d.year, d.month, d.day, 15, 30, tzinfo=IST) - t).total_seconds() / 22500
+                    tv = 2 + 60 * left
+                    px = round(max(s - k, 0) + tv if right == "CE" else max(k - s, 0) + tv, 2)
+                    w.writerow([t.isoformat(), px, px, px, px, 1000, 50000])
+                    t += timedelta(minutes=1)
+            name = f"NIFTY26D{day.day:02d}{k}{right}.csv.gz"
+            (folder / name).write_bytes(gzip.compress(buf.getvalue().encode()))
+            files[name] = {"strike": float(k), "type": right}
+    if manifest:
+        (folder / "manifest.json").write_text(json.dumps({"files": files}))
+
+
+AFTER = datetime(2026, 12, 15, 20, 0, tzinfo=IST)
+
+
+def test_a_quiet_afternoon_and_a_sharp_move():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        quiet, jump = date(2026, 12, 1), date(2026, 12, 8)
+        _write(root / "min" / quiet.isoformat(), quiet)
+        _write(root / "min" / jump.isoformat(), jump, jump_at="14:00", manifest=False)    # strikes read from names
+        out = sr.run(root / "min", root / "out", root, log=lambda *a: None, now=AFTER)
+        by = {r["expiry"]: r for r in out}
+        q, j = by[quiet.isoformat()], by[jump.isoformat()]
+        assert q["strike"] == 26000 and j["strike"] == 26000
+        assert q["result"]["reason"] == "time" and q["result"]["exit"] == "15:14" and q["result"]["net"] > 0
+        assert j["result"]["reason"] == "stop" and j["result"]["exit"] == "14:00" and j["result"]["net"] < 0
+        assert q["cautious"]["net"] < q["result"]["net"]
+        assert sr.run(root / "min", root / "out", root, log=lambda *a: None, now=AFTER) == []      # written once
+        s = sr.summary(root / "out")
+        assert s["trades"] == 2 and s["wins"] == 1 and s["missed"] == []
+
+
+def test_missed_future_and_held_back_days():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        missed = date(2026, 12, 1)
+        _write(root / "min" / missed.isoformat(), missed, sessions=(7,))     # saved a week before, not on the day
+        _write(root / "min" / "2026-12-22", date(2026, 12, 22))              # not yet expired
+        _write(root / "min" / "2026-10-13", date(2026, 10, 13))              # in the held-back years
+        out = sr.run(root / "min", root / "out", root, log=lambda *a: None, now=AFTER)
+        assert out == [{"expiry": "2026-12-01", "why": "the expiry day's minutes were not saved (no login that day)"}]
+        assert sr.run(root / "min", root / "out", root, log=lambda *a: None, now=AFTER) == []
+        assert sr.summary(root / "out")["missed"] == ["2026-12-01"]
+        # on the expiry day itself before 15:20, nothing is read or marked
+        today = date(2026, 12, 22)
+        assert sr.run(root / "min", root / "out", root, log=lambda *a: None,
+                      now=datetime(2026, 12, 22, 15, 0, tzinfo=IST)) == []
+        del today
+
+
+def test_the_live_paper_trade_of_the_day_is_shown_beside_it():
+    from trading.journal import Journal
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        day = date(2026, 12, 1)
+        _write(root / "min" / day.isoformat(), day)
+        j = Journal(root / "state" / "fno_explore" / "journal.jsonl", "fno-explore")
+        j.append("XP_INIT", "2026-11-01", capital=500000.0, feed_name="x", fee_card="x", note="")
+        j.append("XP_EXIT", day.isoformat(), id="expiry_straddle-1", net=1234.0, R=0.2)
+        out = sr.run(root / "min", root / "out", root, log=lambda *a: None, now=AFTER)
+        assert out[0]["live_paper"] == {"net": 1234.0, "R": 0.2}
+
+
+if __name__ == "__main__":
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print(f"ok {name}")
