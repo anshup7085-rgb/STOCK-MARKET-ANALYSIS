@@ -109,6 +109,11 @@ def data(root: Path) -> dict:
     except Exception:                                           # noqa: BLE001
         out["human"] = {}
     try:
+        from dashboard.build import news_rows
+        out["news"] = news_rows(root, 12)
+    except Exception:                                           # noqa: BLE001
+        out["news"] = []
+    try:
         from dashboard import themes
         out["rotation"] = themes.rotation(root)
     except Exception:                                           # noqa: BLE001
@@ -148,6 +153,9 @@ PANELS = """
 <div class=legend>each sector's strength against NIFTY 50 (across) and its change (up), weekly, with an 8-week trail.
 Our own construction (dashboard/themes.py); a description, not a signal</div></div>
 <div class=panel id=p-brain><h3>NIFTY brain · next session</h3><div id=brainbox></div></div>
+<div class=panel id=p-news><h3>News wire · tagged and measured <span class=r id=news-n></span></h3><div id=newswire></div>
+<div class=legend>from NSE's company feeds, RBI, the Fed and news feeds; the chips are the market's real move after
+each item against a normal move (2x and more in green)</div></div>
 <div class=panel id=p-events><h3>Event radar · next 14 days <span class=r id=ev-next></span></h3><div id=events></div>
 <div class=legend>times in IST · from data/events.csv (sources named there) and computed expiries and holidays</div></div>
 <div class=panel id=p-you><h3>You vs the brain · the human desk</h3><div id=you></div>
@@ -206,6 +214,9 @@ a{color:var(--amber)}
 #corr .lab{color:var(--muted);background:none;padding:7px 0}
 #funding td.num,#funding th.num{text-align:right}.cd{color:var(--muted)}
 #world-list span{display:inline-block;margin:2px 10px 2px 0}
+#newswire div.n{padding:5px 0;border-bottom:1px dashed #220d0d}#newswire a{color:#f2d9c6;text-decoration:none}
+#newswire .k{color:var(--muted);font-size:9px}#newswire .x{font-size:9px;margin-left:4px;padding:0 4px;border-radius:3px;background:#2a1010;color:var(--amber)}
+#newswire .x.big{background:#0f2a1e;color:var(--g)}
 #events div.e{display:flex;gap:8px;padding:4px 0;border-bottom:1px dashed #220d0d}#events .t{color:var(--muted);min-width:92px}
 #events .cd{margin-left:auto;color:var(--amber);white-space:nowrap}#events .hi .w{color:#ffd9b0}#events .lo .w{color:var(--muted)}
 """

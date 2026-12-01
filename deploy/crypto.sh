@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The crypto head's minute recorder (run_crypto.py live), in the background, around the clock. It also
 # tops up the price history every hour and, just after midnight UTC (05:30 IST), writes the crypto
-# brain's forecast and rebuilds the dashboard. Public data only; it trades nothing.
+# brain's forecast and rebuilds the dashboard. Run by cron, it also runs the news lab's 15-minute tick.
+# Public data only; it trades nothing.
 #
 #   deploy/crypto.sh                  # start it if it is not running
 #   deploy/crypto.sh --install-cron   # once: keep it (and the dashboard) running after a reboot, and run
@@ -21,6 +22,11 @@ if [ "${1:-}" = "--install-cron" ]; then
   echo "cron installed: the crypto recorder is checked every 15 minutes and restarted after a reboot;"
   echo "the NIFTY brain runs by itself at 19:35 on weekdays (log: logs/brain.log)"
   crontab -l | sed -n '/^# >>> market-lab >>>/,/^# <<< market-lab <<</p' | sed 's/^/    /'
+fi
+# The news lab: collect and measure (run_news.py), every time cron calls this script (every 15 minutes).
+# It runs under a time limit and in the background, and a failure never stops the recorder below.
+if [ ! -t 1 ]; then
+  PYTHONPATH=. setsid nohup timeout 300 .venv/bin/python -u run_news.py tick >>logs/news.log 2>&1 </dev/null &
 fi
 if pgrep -f "run_crypto.py live" >/dev/null; then
   [ -t 1 ] && echo "the crypto recorder is running:  tail -5 logs/crypto-live.log"

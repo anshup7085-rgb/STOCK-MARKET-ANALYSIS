@@ -76,7 +76,31 @@ def lines() -> list[str]:
             + " (no tax / VDA / as business)")
     else:
         out.append("crypto paper book: not started")
-    out.append(f"dashboard: {'serving' if running('http.server 8080') else 'not serving'}")
+    # the news lab and the human desk
+    import json as _json
+    try:
+        st = _json.loads((ROOT / "state" / "news" / "sources.json").read_text())
+    except (OSError, ValueError):
+        st = {}
+    if st:
+        ok = sum(1 for v in st.values() if v.get("last_ok") and not v.get("error"))
+        bad = sorted(k for k, v in st.items() if v.get("error"))
+        last = max((v.get("last_try", "") for v in st.values()), default="")
+        kept = sum(v.get("total", 0) for v in st.values())
+        out.append(f"news lab: last tick {last[:16]}; {ok} of {len(st)} sources working; {kept} items kept"
+                   + (f"; not reachable: {', '.join(bad)}" if bad else ""))
+    else:
+        out.append("news lab: not started (deploy/crypto.sh runs it every 15 minutes once the code is pulled)")
+    try:
+        from brain import human
+        hs = human.summary(ROOT / "state" / "human")
+        views = [r for r in human.records(ROOT / "state" / "human") if r["type"] == "HUMAN_VIEW"]
+        last_view = views[-1]["payload"]["session"] if views else "none yet"
+        out.append(f"human desk: last view for {last_view}; scored UP {hs['up']['n']}, BIG {hs['big']['n']}")
+    except Exception as exc:                                    # noqa: BLE001 - a status line must not break the rest
+        out.append(f"human desk: unreadable ({type(exc).__name__})")
+    serving = running("dashboard/serve.py") or running("http.server 8080")
+    out.append(f"dashboard: {'serving' if serving else 'not serving'}")
     try:
         out.append(f"free disk: {shutil.disk_usage(ROOT).free / 1e9:.0f} GB")
     except OSError:

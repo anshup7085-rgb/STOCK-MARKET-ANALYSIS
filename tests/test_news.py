@@ -1,0 +1,168 @@
+"""
+The news lab on made-up feeds and prices: RSS, Atom and NSE's own feed parse to the same items with times in
+IST; a second pass keeps nothing twice; a source that fails is recorded and the rest go on; NSE's company
+feeds keep only NIFTY 50 companies; tags follow their rules; a coin's jump after an item reads as a big
+reaction and a quiet one does not; NIFTY's next session is measured against a usual day and counted once
+per session in the library; the dashboard escapes what feeds say.
+Run: PYTHONPATH=. python tests/test_news.py
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import random
+import tempfile
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+
+from news import collect, react
+from news.sources import Source
+from news.tags import tag
+
+IST = collect.IST
+NOW = datetime(2026, 12, 1, 18, 0, tzinfo=IST)
+RSS = b"""<rss version="2.0"><channel><title>x</title>
+<item><title>RBI keeps the &lt;b&gt;repo rate&lt;/b&gt; unchanged</title><link>https://example.org/a</link>
+<description>&lt;p&gt;The Monetary Policy Committee voted&lt;/p&gt;</description><pubDate>Fri, 04 Dec 2026 10:02:00 +0530</pubDate></item>
+<item><title></title><link>https://example.org/empty</link></item>
+</channel></rss>"""
+ATOM = b"""<feed xmlns="http://www.w3.org/2005/Atom"><title>c</title>
+<entry><title>Bitcoin ETF sees record inflows</title><link href="https://example.org/b"/><id>tag:b</id>
+<updated>2026-12-01T06:30:00Z</updated><summary>BTC rose</summary></entry></feed>"""
+NSE_FEED = b"""<rss version="2.0"><channel>
+<item><title>Infosys Limited</title><link>https://nsearchives.nseindia.com/x.pdf</link>
+<description>Infosys Limited has informed the Exchange regarding Acquisition |SUBJECT: Acquisition</description><pubDate>01-Dec-2026 13:42:53</pubDate></item>
+<item><title>Some Small Company Limited</title><link>https://nsearchives.nseindia.com/y.pdf</link>
+<description>Board meeting |SUBJECT: General</description><pubDate>01-Dec-2026 13:40:01</pubDate></item>
+</channel></rss>"""
+N50 = b"Company Name,Industry,Symbol,Series,ISIN Code\nInfosys Ltd.,Information Technology,INFY,EQ,INE009A01021\n"
+
+
+def test_three_feed_forms_parse_alike():
+    s = Source("rbi", "RBI", "u", "IN", False, "")
+    a = collect.parse(RSS, s, NOW)
+    assert len(a) == 1 and a[0]["title"] == "RBI keeps the repo rate unchanged" and a[0]["summary"] == "The Monetary Policy Committee voted"
+    assert a[0]["published"] == "2026-12-04T10:02:00+05:30"
+    b = collect.parse(ATOM, Source("coindesk", "c", "u", "CRYPTO", False, ""), NOW)
+    assert b[0]["published"] == "2026-12-01T12:00:00+05:30" and b[0]["link"] == "https://example.org/b"
+    c = collect.parse(NSE_FEED, Source("nse-announcements", "n", "u", "IN", True, ""), NOW)
+    assert c[0]["published"] == "2026-12-01T13:42:53+05:30" and len({x["id"] for x in a + b + c}) == 4
+
+
+def test_collect_keeps_new_items_once_and_survives_a_bad_source():
+    feeds = {"u-nse": NSE_FEED, "u-rbi": RSS}
+
+    def get(url):
+        if url.endswith("ind_nifty50list.csv"):
+            return N50
+        if url == "u-bad":
+            raise OSError("refused")
+        return feeds[url]
+    srcs = (Source("nse-announcements", "n", "u-nse", "IN", True, ""), Source("rbi", "r", "u-rbi", "IN", False, ""),
+            Source("fed", "f", "u-bad", "US", False, ""))
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        assert collect.collect(srcs, root, get, NOW) == {"nse-announcements": 1, "rbi": 1, "fed": None}
+        assert collect.collect(srcs, root, get, NOW + timedelta(minutes=15)) == {"nse-announcements": 0, "rbi": 0, "fed": None}
+        its = collect.items(root)
+        assert [i.get("symbol") for i in its] == ["INFY", None]
+        st = json.loads((root / "sources.json").read_text())
+        assert st["fed"]["error"].startswith("OSError") and st["rbi"]["total"] == 1 and st["rbi"]["error"] is None
+
+
+def test_tags_follow_their_rules():
+    assert tag({"source": "rbi", "title": "RBI keeps the repo rate unchanged"}) == \
+        {"market": "IN", "kind": "policy", "symbol": None, "coins": [], "importance": "high"}
+    t = tag({"source": "coindesk", "title": "Solana and Ethereum ETF filings", "summary": ""})
+    assert t["market"] == "CRYPTO" and t["coins"] == ["ETH", "SOL"] and t["kind"] == "crypto-market"
+    t = tag({"source": "nse-announcements", "title": "Infosys Limited", "summary": "Financial Results for Q2", "symbol": "INFY"})
+    assert t["kind"] == "results" and t["importance"] == "medium"
+    assert tag({"source": "mint-markets", "title": "Markets end flat"})["importance"] == "low"
+
+
+def _minutes(live: Path, start: datetime, days: int, jump_at: datetime | None, seed=1):
+    rng, p = random.Random(seed), 60000.0
+    t = start
+    while t < start + timedelta(days=days):
+        p *= math.exp(rng.gauss(0, 0.0005))
+        if jump_at and t == jump_at:
+            p *= 1.03                                          # a 3% jump in one minute
+        f = live / "BTCUSDT" / f"{t.astimezone(timezone.utc).date().isoformat()}.csv"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        new = not f.exists()
+        with f.open("a") as fh:
+            if new:
+                fh.write("t,open,high,low,close,volume,quote,trades\n")
+            fh.write(f"{int(t.timestamp() * 1000)},{p},{p},{p},{p},1,1,1\n")
+        t += timedelta(minutes=1)
+
+
+def test_a_jump_after_an_item_is_a_big_reaction_and_a_quiet_minute_is_not():
+    with tempfile.TemporaryDirectory() as d:
+        repo, nroot = Path(d), Path(d) / "state" / "news"
+        live = repo / "state" / "crypto" / "live"
+        start = datetime(2026, 11, 22, 0, 0, tzinfo=timezone.utc)
+        pub = datetime(2026, 11, 30, 12, 0, 30, tzinfo=timezone.utc)
+        _minutes(live, start, 9, jump_at=datetime(2026, 11, 30, 12, 2, tzinfo=timezone.utc))
+        hot = {"id": "a", "source": "coindesk", "title": "Bitcoin jumps", "published": pub.astimezone(IST).isoformat()}
+        calm = {"id": "b", "source": "coindesk", "title": "Bitcoin is quiet", "published": (pub - timedelta(days=1)).astimezone(IST).isoformat()}
+        early = {"id": "c", "source": "coindesk", "title": "Bitcoin news", "published": (pub + timedelta(hours=8, minutes=30)).astimezone(IST).isoformat()}
+        now = (pub + timedelta(hours=9)).astimezone(IST)
+        n = react.react([hot, calm, early], nroot, repo, now)
+        rs = {(r["id"], r["measure"]): r for r in react.reactions(nroot)}
+        assert rs[("a", "BTC 5m")]["ratio"] > 5 and rs[("a", "BTC 5m")]["move"] > 0
+        assert rs[("b", "BTC 5m")]["ratio"] < 5
+        assert ("c", "BTC 60m") not in rs and ("c", "BTC 5m") in rs       # 60 minutes have not passed yet
+        assert 0 < rs[("a", "BTC 5m")]["baseline_big"] < 0.5
+        assert react.react([hot, calm, early], nroot, repo, now) == 0 and n == 5    # never measured twice
+
+
+HEAD = "Index Name,Index Date,Open Index Value,High Index Value,Low Index Value,Closing Index Value,P/E\n"
+
+
+def test_nifty_next_session_and_the_library_count_a_session_once():
+    with tempfile.TemporaryDirectory() as d:
+        repo, nroot = Path(d), Path(d) / "state" / "news"
+        rng, c, day, days = random.Random(2), 20000.0, date(2025, 9, 1), []
+        while len(days) < 300:
+            if day.weekday() < 5:
+                days.append(day)
+            day += timedelta(days=1)
+        for i, dd in enumerate(days):
+            c *= math.exp(rng.gauss(0, 0.008)) * (1.04 if i == 299 else 1)    # a 4% day at the end
+            p = repo / "state" / "nse_archive" / "index_close" / str(dd.year) / f"ind_close_all_{dd:%d%m%Y}.csv"
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(HEAD + f"Nifty 50,{dd:%d-%m-%Y},1,1,1,{c:.4f},20\n")
+        before = days[298]
+        items = [{"id": f"x{k}", "source": "nse-announcements", "title": "Infosys Limited", "symbol": "INFY",
+                  "summary": "Acquisition of a company",
+                  "published": datetime.combine(before, datetime.min.time(), IST).replace(hour=11 + k).isoformat()}
+                 for k in range(3)]
+        react.react(items, nroot, repo, datetime.combine(days[-1], datetime.min.time(), IST).replace(hour=20))
+        rs = react.reactions(nroot)
+        assert len(rs) == 3 and all(r["session"] == days[299].isoformat() and r["ratio"] > 2 for r in rs)
+        lib = react.library(items, rs)
+        assert lib == [{"kind": "deal", "measure": "NIFTY next session", "n": 1, "median_ratio": lib[0]["median_ratio"],
+                        "big_share": 1.0, "baseline_big": lib[0]["baseline_big"]}]
+
+
+def test_the_dashboard_escapes_what_feeds_say():
+    from dashboard import build
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        nroot = root / "state" / "news" / "items"
+        nroot.mkdir(parents=True)
+        (nroot / "2026-12.jsonl").write_text(json.dumps({
+            "id": "z", "source": "rbi", "title": "<script>alert(1)</script> repo rate", "link": "javascript:alert(1)",
+            "summary": "", "published": "2026-12-01T10:00:00+05:30", "seen": "2026-12-01T10:05:00+05:30"}) + "\n")
+        html = "".join(build.news_section(root))
+        assert "<script>" not in html and "&lt;script&gt;" in html and "javascript:" not in html
+        assert "Could not build" not in build.build(root)
+
+
+if __name__ == "__main__":
+    for name, fn in list(globals().items()):
+        if name.startswith("test_"):
+            fn()
+            print(f"ok {name}")

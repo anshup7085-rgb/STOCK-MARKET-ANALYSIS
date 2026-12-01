@@ -1,4 +1,4 @@
-# Status: the one page that is kept true (27 Nov 2026)
+# Status: the one page that is kept true (1 Dec 2026)
 
 Read this first. Where another document disagrees with this page, this page is right and that
 document is out of date.
@@ -63,7 +63,8 @@ Nothing has a measured edge. The correct trading output today is **NO TRADE**.
 1. **The expiry-day straddle, followed forward on paper** (Tuesdays, `research/INTRADAY_LOG.md` step 34).
 2. **Momentum and the opening gap** on ten years of NIFTY minutes (steps 9 and 15): they need one `morning`.
 3. **Market Lab** (`research/BLUEPRINT.md`): the crypto head runs (steps 31 to 44; the futures desk found no
-   edge after costs); the themes page is built (27 Nov); next the news lab and the human desk.
+   edge after costs); the themes page (27 Nov), the human desk (27 Nov) and the news lab (1 Dec, `run_news.py`) are
+   built; next, the company's own share move after its news, and India's reactions within the day.
 4. **The events calendar** is built (27 Nov, `brain/events.py`); next, tag past sessions with it so research can
    ask whether policy and expiry days behave differently. The **human desk** is live on the dashboard: write a view
    before 09:15 IST, scored each evening beside the brain.

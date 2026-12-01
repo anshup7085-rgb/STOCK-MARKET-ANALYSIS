@@ -621,6 +621,21 @@
   }
 
 
+
+  // ---------------------------------------------------------------- the news wire (the news lab's latest items)
+  (function wire() {
+    var el = $("newswire"); if (!el) return;
+    var list = D.news || [];
+    if ($("news-n")) $("news-n").textContent = list.length ? list.length + " latest" : "";
+    el.innerHTML = list.length ? list.map(function (n) {
+      var t = n.published ? new Date(n.published).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) : "";
+      var tags = [n.kind].concat(n.symbol ? [n.symbol] : []).concat(n.coins || []).join(" · ");
+      var title = n.link ? '<a href="' + esc(n.link) + '" target=_blank rel=noopener>' + esc(n.title) + "</a>" : esc(n.title);
+      var rx = (n.reactions || []).map(function (r) { return '<span class="x' + (r.ratio >= 2 ? " big" : "") + '">' + esc(r.measure) + " " + r.ratio.toFixed(1) + "x</span>"; }).join("");
+      return '<div class=n><div class=k>' + esc(t) + " · " + esc(n.source) + " · " + esc(tags) + "</div>" + title + rx + "</div>";
+    }).join("") : '<div class=mu>No news collected on this server yet.</div>';
+    list.slice(0, 4).forEach(function (n) { feed("NEWS · " + n.title); });
+  })();
   // ---------------------------------------------------------------- the event radar and the human desk
   function countdown(ms) {
     if (ms <= 0) return "now";

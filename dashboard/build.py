@@ -281,6 +281,70 @@ def events_section(root: Path) -> list[str]:
             "published yet.</p>"]
 
 
+def news_rows(root: Path, n: int = 14) -> list[dict]:
+    """The latest items worth a look (medium or high importance, or crypto), with their tags and reactions."""
+    from news import collect, react
+    from news.tags import tag
+    nroot = root / "state" / "news"
+    its = collect.items(nroot)
+    rs: dict[str, list[dict]] = {}
+    for r in react.reactions(nroot):
+        rs.setdefault(r["id"], []).append(r)
+    out = []
+    for it in sorted(its, key=lambda i: i.get("published") or i.get("seen") or "", reverse=True):
+        t = tag(it)
+        if t["importance"] == "low" and t["market"] != "CRYPTO":
+            continue
+        link = it.get("link") or ""
+        title = it["title"]
+        if it["source"].startswith("nse-") and it.get("summary"):      # NSE's company feeds: the subject is in the text
+            subject = re.sub(r"^.*?has informed the Exchange (about|regarding)\s*", "", it["summary"]).split(" |SUBJECT")[0]
+            title = f"{title}: {subject.strip(' |')}"[:240]
+        out.append({"published": it.get("published") or it.get("seen"), "source": it["source"], "title": title,
+                    "link": link if link.startswith(("https://", "http://")) else "", **t,
+                    "reactions": [{"measure": r["measure"], "ratio": r["ratio"], "move": r["move"]} for r in rs.get(it["id"], [])]})
+        if len(out) >= n:
+            break
+    return out
+
+
+def news_section(root: Path) -> list[str]:
+    import json as _json
+    from news import collect, react
+    from news.sources import SOURCES
+    nroot = root / "state" / "news"
+    rows = news_rows(root)
+    try:
+        st = _json.loads((nroot / "sources.json").read_text())
+    except (OSError, ValueError):
+        st = {}
+    if not rows and not st:
+        return ["<p class=muted>Not started: <code>run_news.py tick</code> runs every 15 minutes once the server has the code.</p>"]
+    items = []
+    for r in rows:
+        when = datetime.fromisoformat(r["published"]).strftime("%d %b %H:%M") if r["published"] else ""
+        chips = [r["kind"]] + ([r["symbol"]] if r["symbol"] else []) + r["coins"]
+        re_ = " ".join(f"<span class='chip {'up' if x['ratio'] >= 2 else ''}'>{esc(x['measure'])} {x['ratio']:.1f}x</span>"
+                       for x in r["reactions"])
+        title = f"<a href='{esc(r['link'])}' rel=noopener target=_blank>{esc(r['title'])}</a>" if r["link"] else esc(r["title"])
+        items.append(f"<li><span class=muted>{esc(when)} · {esc(r['source'])} · {esc(', '.join(chips))}</span><br>{title} {re_}</li>")
+    out = ["<ul class=log>" + "".join(items) + "</ul>" if items else "<p class=muted>No item worth showing yet.</p>"]
+    lib = react.library(collect.items(nroot), react.reactions(nroot))
+    if lib:
+        out.append("<h3>The library: which kinds of news were followed by big moves</h3><table><tr><th>Kind</th><th>Measure</th>"
+                   "<th class=num>Items</th><th class=num>Median</th><th class=num>Big moves</th><th class=num>Random moments</th></tr>"
+                   + "".join(f"<tr><td>{esc(g['kind'])}</td><td>{esc(g['measure'])}</td><td class=num>{g['n']}</td>"
+                             f"<td class=num>{g['median_ratio']:.2f}x</td><td class=num>{g['big_share']:.0%}</td>"
+                             f"<td class=num>{g['baseline_big']:.0%}</td></tr>" for g in lib[:12]) + "</table>"
+                   "<p class=muted>Big: at least twice a normal move. If news mattered, big moves would come after it more "
+                   "often than after random moments. Few items so far: nothing here is a finding yet.</p>")
+    ok = [s.name for s in SOURCES if st.get(s.key, {}).get("last_ok") and not st[s.key].get("error")]
+    bad = [s.name for s in SOURCES if st.get(s.key, {}).get("error")]
+    out.append(f"<p class=muted>Sources working: {len(ok)} of {len(SOURCES)}" + (f"; not reachable: {esc(', '.join(bad))}" if bad else "")
+               + ". Tags are plain rules (news/tags.py); there is no good-or-bad guess: the market's move is measured instead.</p>")
+    return out
+
+
 def live(root: Path) -> list[str]:
     ticks = "".join(f"<button class=tick data-sym={sym}><b>{sym[:-4]}</b><span class=px>—</span><span class=ch></span></button>"
                     for sym in ("BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "XRPUSDT"))
@@ -412,7 +476,8 @@ def build(root: Path = ROOT) -> str:
     import json
     from dashboard import themes
     sections = [("Your view: the human desk", human_desk), ("Live crypto", live), ("NIFTY 50 and the market", nifty),
-                ("Coming up: the events calendar", events_section), ("Themes: which sectors are moving", themes.section),
+                ("Coming up: the events calendar", events_section), ("The news lab", news_section),
+                ("Themes: which sectors are moving", themes.section),
                 ("The brain: tomorrow, and its score", brain), ("Crypto: the server's record and the crypto brain", crypto),
                 ("Crypto paper book", crypto_paper),
                 ("Paper books", books),
