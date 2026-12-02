@@ -92,7 +92,9 @@ def lines() -> list[str]:
         bad = sorted(k for k, v in st.items() if v.get("error"))
         last = max((v.get("last_try", "") for v in st.values()), default="")
         kept = sum(v.get("total", 0) for v in st.values())
-        out.append(f"news lab: last tick {last[:16]}; {ok} of {len(st)} sources working; {kept} items kept"
+        shares = len(list((ROOT / "state" / "news" / "equity").glob("*/*.csv.gz")))
+        out.append(f"news lab: last tick {last[:16]}; {ok} of {len(st)} sources working; {kept} items kept; "
+                   f"{shares} sessions of NSE share prices"
                    + (f"; not reachable: {', '.join(bad)}" if bad else ""))
     else:
         out.append("news lab: not started (deploy/crypto.sh runs it every 15 minutes once the code is pulled)")

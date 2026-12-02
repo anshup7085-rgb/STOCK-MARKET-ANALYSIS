@@ -161,6 +161,62 @@ def test_the_dashboard_escapes_what_feeds_say():
         assert "Could not build" not in build.build(root)
 
 
+EQ_HEAD = "SYMBOL, SERIES, DATE1, PREV_CLOSE, OPEN_PRICE, HIGH_PRICE, LOW_PRICE, LAST_PRICE, CLOSE_PRICE, AVG_PRICE, TTL_TRD_QNTY, TURNOVER_LACS, NO_OF_TRADES, DELIV_QTY, DELIV_PER\n"
+
+
+def test_share_files_are_fetched_politely_and_missing_days_recorded():
+    import urllib.error
+    from news import equity
+    calls = []
+
+    def get(url):
+        calls.append(url)
+        if "01122026" in url:
+            raise urllib.error.HTTPError(url, 404, "Not Found", None, None)
+        return (EQ_HEAD + " INFY, EQ, 01-Dec-2026, 100, 0, 0, 0, 0, 101, 0, 0, 0, 0, 0, 0\n").encode()
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        c = equity.update(root, None, datetime(2026, 12, 7, 20, 0, tzinfo=IST), get, max_new=5)   # 7, 4, 3, 2, 1 Dec
+        assert c == {"new": 4, "missing": 1, "failed": 0} and len(calls) == 5
+        assert "2026-12-01" in (root / "equity" / "missing.txt").read_text()
+        again = equity.update(root, None, datetime(2026, 12, 7, 20, 0, tzinfo=IST), get, max_new=5)
+        assert all("01122026" not in u for u in calls[5:]) and again["new"] == 5   # older days, never the missing one
+        loaded = equity.load({"INFY"}, root)
+        assert loaded["INFY"][date(2026, 12, 7)] == (100.0, 101.0)
+
+
+def test_a_companys_own_move_is_measured_against_its_usual_and_counted_once():
+    with tempfile.TemporaryDirectory() as d:
+        repo, nroot = Path(d), Path(d) / "state" / "news"
+        rng, c, px, day, days = random.Random(5), 20000.0, 1000.0, date(2025, 9, 1), []
+        while len(days) < 300:
+            if day.weekday() < 5:
+                days.append(day)
+            day += timedelta(days=1)
+        for i, dd in enumerate(days):
+            r_n = rng.gauss(0, 0.008)
+            c *= 1 + r_n
+            prev = px
+            px *= 1 + r_n + rng.gauss(0, 0.012) + (0.08 if i == 299 else 0)      # an 8% excess move on the last day
+            p = repo / "state" / "nse_archive" / "index_close" / str(dd.year) / f"ind_close_all_{dd:%d%m%Y}.csv"
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(HEAD + f"Nifty 50,{dd:%d-%m-%Y},1,1,1,{c:.4f},20\n")
+            e = nroot / "equity" / str(dd.year) / f"{dd:%d%m%Y}.csv.gz"
+            e.parent.mkdir(parents=True, exist_ok=True)
+            import gzip as _gz
+            e.write_bytes(_gz.compress((EQ_HEAD + f"INFY, EQ, {dd:%d-%b-%Y}, {prev:.4f}, 0, 0, 0, 0, {px:.4f}, 0, 0, 0, 0, 0, 0\n").encode()))
+        (nroot / "nifty50.csv").write_text(N50.decode())
+        items = [{"id": f"i{k}", "source": "nse-announcements", "title": "Infosys Limited", "symbol": "INFY",
+                  "summary": "Bagging/Receiving of orders",
+                  "published": datetime.combine(days[298], datetime.min.time(), IST).replace(hour=16 + k).isoformat()}
+                 for k in range(2)]
+        react.react(items, nroot, repo, datetime.combine(days[-1], datetime.min.time(), IST).replace(hour=20))
+        st = [r for r in react.reactions(nroot) if r["measure"].startswith("stock")]
+        assert len(st) == 2 and all(r["symbol"] == "INFY" and r["session"] == days[299].isoformat() and r["ratio"] > 4 for r in st)
+        lib = [g for g in react.library(items, react.reactions(nroot)) if g["measure"].startswith("stock")]
+        assert lib[0]["n"] == 1 and lib[0]["kind"] == "orders"                 # one company, one session: counted once
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):

@@ -27,8 +27,11 @@ def cmd_tick(args=None) -> int:
     counts = collect.collect(log=lambda *a: None)
     new = sum(v for v in counts.values() if v)
     failed = [k for k, v in counts.items() if v is None]
+    from market.calendar import load_calendar
+    from news import equity
+    eq = equity.update(cal=load_calendar(), now=now)                 # NSE's daily share file, a few at a time
     measured = react.react(collect.items(now=now), now=now)
-    print(f"{now:%Y-%m-%d %H:%M} news: {new} new item(s), {measured} measure(s)"
+    print(f"{now:%Y-%m-%d %H:%M} news: {new} new item(s), {measured} measure(s); share files +{eq['new']}"
           + (f"; unreachable: {', '.join(failed)}" if failed else ""), flush=True)
     return 0
 

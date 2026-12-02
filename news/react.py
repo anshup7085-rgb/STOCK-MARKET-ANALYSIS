@@ -4,6 +4,9 @@ React: how much did the market move after each item, against how much it moves a
   crypto items (and the Fed's)  the coin named (BTC if none) over 5 and 60 minutes from the publisher's
                                 time, from the server's own recorded Binance minutes; "normal" is the
                                 median move of that coin over that horizon in the 7 days before
+  NIFTY 50 company items         the company's own share over the first session after the item, less NIFTY's
+                                move that session, against the median of the same over the 250 sessions
+                                before (NSE's daily share file, news/equity.py)
   India items                   NIFTY 50 over the first session that starts after the item, close to close,
                                 from NSE's daily file; "normal" is the median daily move of the 250
                                 sessions before. An item published during market hours is measured on the
@@ -135,6 +138,40 @@ def measure_nifty(pub: datetime, closes: dict[date, float]) -> list[dict]:
              "ratio": round(abs(move) / usual, 3), "baseline_big": round(base, 4)}]
 
 
+def measure_stock(symbol: str, pub: datetime, eq: dict[str, dict[date, tuple[float, float]]],
+                  closes: dict[date, float]) -> list[dict]:
+    """The company's own share on the first session after the item, less NIFTY's move that session, against
+    the median of the same over the 250 sessions before (from NSE's daily share file, news/equity.py)."""
+    shares = eq.get(symbol) or {}
+    days = sorted(d for d in shares if d in closes)
+    after = [d for d in days if datetime.combine(d, time(9, 15), IST) > pub]
+    if not after:
+        return []
+    s = after[0]
+    nifty_days = sorted(closes)
+
+    def excess(d: date) -> float | None:
+        i = nifty_days.index(d) if d in closes else -1
+        if i < 1:
+            return None
+        prev, close = shares[d]
+        if prev <= 0:
+            return None
+        return (close / prev - 1) - (closes[d] / closes[nifty_days[i - 1]] - 1)
+    before = [d for d in days if d < s][-250:]
+    past = [x for x in (excess(d) for d in before) if x is not None]
+    move = excess(s)
+    if move is None or len(past) < 120:
+        return []
+    normal = statistics.median(abs(x) for x in past)
+    if normal <= 0:
+        return []
+    base = sum(abs(x) >= BIG * normal for x in past) / len(past)
+    return [{"measure": "stock vs NIFTY, next session", "session": s.isoformat(), "symbol": symbol,
+             "move": round(move, 6), "normal": round(normal, 6), "ratio": round(abs(move) / normal, 3),
+             "baseline_big": round(base, 4)}]
+
+
 # ---------------------------------------------------------------- the pass
 
 def done(root: Path) -> set[tuple[str, str]]:
@@ -159,6 +196,7 @@ def react(items: list[dict], root: Path | None = None, repo: Path | None = None,
     live = repo / "state" / "crypto" / "live"
     cache: dict = {}
     closes = None
+    eq = None
     rows = []
     for it in items:
         if not it.get("published"):
@@ -172,6 +210,14 @@ def react(items: list[dict], root: Path | None = None, repo: Path | None = None,
             if closes is None:
                 closes = nifty_closes(repo)
             got += measure_nifty(pub, closes)
+        if t["symbol"]:
+            if eq is None:
+                from news import equity
+                from news.collect import nifty50
+                eq = equity.load(set(nifty50(root, get=lambda u: b"").values()), root)
+            if closes is None:
+                closes = nifty_closes(repo)
+            got += measure_stock(t["symbol"], pub, eq, closes)
         for g in got:
             if (it["id"], g["measure"]) in have:
                 continue
@@ -204,16 +250,17 @@ def library(items: list[dict], reacts: list[dict]) -> list[dict]:
     of that kind came before it."""
     by_id = {i["id"]: i for i in items}
     groups: dict[tuple[str, str], list[dict]] = {}
-    sessions_seen: set[tuple[str, str]] = set()
+    sessions_seen: set[tuple[str, str, str, str]] = set()
     for r in reacts:
         it = by_id.get(r["id"])
         if it is None:
             continue
         kind = tag(it)["kind"]
-        if r.get("session"):                     # items of one kind on one day share one NIFTY move: count it once
-            if (kind, r["session"]) in sessions_seen:
+        if r.get("session"):                     # items of one kind on one day share one move: count it once
+            key = (kind, r["measure"], r["session"], r.get("symbol", ""))
+            if key in sessions_seen:
                 continue
-            sessions_seen.add((kind, r["session"]))
+            sessions_seen.add(key)
         groups.setdefault((kind, r["measure"]), []).append(r)
     out = []
     for (kind, measure), rs in sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0])):
