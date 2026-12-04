@@ -89,7 +89,8 @@ def lines() -> list[str]:
         st = {}
     if st:
         ok = sum(1 for v in st.values() if v.get("last_ok") and not v.get("error"))
-        bad = sorted(k for k, v in st.items() if v.get("error"))
+        bad = sorted(k + (f" (asked us to slow down; next ask after {v['wait_until'][11:16]})" if v.get("wait_until") else "")
+                     for k, v in st.items() if v.get("error"))
         last = max((v.get("last_try", "") for v in st.values()), default="")
         kept = sum(v.get("total", 0) for v in st.values())
         shares = len(list((ROOT / "state" / "news" / "equity").glob("*/*.csv.gz")))

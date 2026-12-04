@@ -347,7 +347,8 @@ def news_section(root: Path) -> list[str]:
                    "<p class=muted>Big: at least twice a normal move. If news mattered, big moves would come after it more "
                    "often than after random moments. Few items so far: nothing here is a finding yet.</p>")
     ok = [s.name for s in SOURCES if st.get(s.key, {}).get("last_ok") and not st[s.key].get("error")]
-    bad = [s.name for s in SOURCES if st.get(s.key, {}).get("error")]
+    bad = [s.name + (" (asked us to slow down)" if st[s.key].get("wait_until") else "")
+           for s in SOURCES if st.get(s.key, {}).get("error")]
     out.append(f"<p class=muted>Sources working: {len(ok)} of {len(SOURCES)}" + (f"; not reachable: {esc(', '.join(bad))}" if bad else "")
                + ". Tags are plain rules (news/tags.py); there is no good-or-bad guess: the market's move is measured instead.</p>")
     return out

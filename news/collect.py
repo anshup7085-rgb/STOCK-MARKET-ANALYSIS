@@ -5,6 +5,10 @@ Stored, never edited: state/news/items/YYYY-MM.jsonl, one item a line: id, sourc
 (at most 300 characters; the article itself is never copied), published (the publisher's own time, in IST)
 and seen (when this collector first saw it). The publisher's time is what reactions are measured from; the
 time first seen says how late the item reached us. Each source's last run is in state/news/sources.json.
+
+Politeness: a source is asked no more often than its `every` (news/sources.py). A site that answers 429 (too
+many requests) or 503 (busy) is not asked again for an hour, then two, four and so on up to a day while it keeps
+saying so, or for as long as its Retry-After asks if that is longer; one good answer resets the wait.
 """
 
 from __future__ import annotations
@@ -28,6 +32,10 @@ REPO = Path(__file__).resolve().parents[1]
 ROOT = REPO / "state" / "news"
 IST = ZoneInfo("Asia/Kolkata")
 HEADERS = {"User-Agent": "Mozilla/5.0", "Accept": "*/*"}          # as the project's other NSE readers send
+SLOW_DOWN = (429, 503)                     # the site says: too many requests, or busy
+FIRST_WAIT = timedelta(hours=1)
+LONGEST_WAIT = timedelta(hours=24)
+SLACK = timedelta(minutes=2)               # the 15-minute job never starts on the exact second
 MAX_BYTES = 6_000_000
 SUMMARY_MAX = 300
 ATOM = "{http://www.w3.org/2005/Atom}"
@@ -135,6 +143,26 @@ def known_ids(root: Path, now: datetime) -> set[str]:
     return ids
 
 
+def _due(s: Source, st: dict, now: datetime) -> bool:
+    """Neither inside a wait the site asked for nor sooner than the source's own interval since the last ask."""
+    wait = st.get("wait_until")
+    if wait and now < datetime.fromisoformat(wait):
+        return False
+    last = st.get("last_try")
+    return not last or now - datetime.fromisoformat(last) >= timedelta(minutes=s.every) - SLACK
+
+
+def _retry_after(exc: Exception, now: datetime) -> timedelta:
+    """The Retry-After a refusal carried, in seconds or as a date; nothing if absent or unreadable."""
+    raw = str((getattr(exc, "headers", None) or {}).get("Retry-After") or "").strip()
+    try:
+        if raw.isdigit():
+            return timedelta(seconds=int(raw))
+        return max(parsedate_to_datetime(raw) - now, timedelta(0)) if raw else timedelta(0)
+    except (TypeError, ValueError):
+        return timedelta(0)
+
+
 def collect(sources=SOURCES, root: Path | None = None, get=fetch, now: datetime | None = None, log=print) -> dict:
     """One pass over every source; returns counts per source."""
     root = root or ROOT
@@ -150,10 +178,16 @@ def collect(sources=SOURCES, root: Path | None = None, get=fetch, now: datetime 
     counts, new_items = {}, []
     for s in sources:
         st = status.setdefault(s.key, {})
+        if not _due(s, st, now):
+            continue
         try:
             items = parse(get(s.url), s, now)
         except Exception as exc:                                 # noqa: BLE001 - one source must not stop the rest
             st.update(last_try=now.isoformat(timespec="seconds"), error=f"{type(exc).__name__}: {str(exc)[:120]}")
+            if getattr(exc, "code", None) in SLOW_DOWN:
+                n = st.get("throttled", 0) + 1
+                wait = min(max(FIRST_WAIT * 2 ** (n - 1), _retry_after(exc, now)), LONGEST_WAIT)
+                st.update(throttled=n, wait_until=(now + wait).isoformat(timespec="seconds"))
             counts[s.key] = None
             continue
         if s.companies_only:
@@ -166,7 +200,7 @@ def collect(sources=SOURCES, root: Path | None = None, get=fetch, now: datetime 
         new_items += fresh
         counts[s.key] = len(fresh)
         st.update(last_try=now.isoformat(timespec="seconds"), last_ok=now.isoformat(timespec="seconds"), error=None,
-                  in_feed=len(items), new=len(fresh), total=st.get("total", 0) + len(fresh))
+                  in_feed=len(items), new=len(fresh), total=st.get("total", 0) + len(fresh), throttled=0, wait_until=None)
     if new_items:
         path = _month_file(root, now)
         path.parent.mkdir(parents=True, exist_ok=True)

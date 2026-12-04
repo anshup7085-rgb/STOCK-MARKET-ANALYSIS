@@ -71,6 +71,45 @@ def test_collect_keeps_new_items_once_and_survives_a_bad_source():
         assert st["fed"]["error"].startswith("OSError") and st["rbi"]["total"] == 1 and st["rbi"]["error"] is None
 
 
+def test_a_site_that_asks_us_to_slow_down_is_left_alone_for_a_while():
+    from email.message import Message
+    from urllib.error import HTTPError
+    calls, site = [], {"busy": True, "retry": "7200"}
+
+    def get(url):
+        if url.endswith("ind_nifty50list.csv"):
+            return N50
+        calls.append(url)
+        if url == "u-cd" and site["busy"]:
+            h = Message()
+            h["Retry-After"] = site["retry"]
+            raise HTTPError(url, 429, "Too Many Requests", h, None)
+        return ATOM
+    srcs = (Source("coindesk", "c", "u-cd", "CRYPTO", False, "", every=60), Source("cointelegraph", "t", "u-ct", "CRYPTO", False, ""))
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+
+        def st():
+            return json.loads((root / "sources.json").read_text())["coindesk"]
+        t = NOW
+        assert collect.collect(srcs, root, get, t) == {"coindesk": None, "cointelegraph": 1}
+        assert st()["throttled"] == 1 and st()["wait_until"] == (t + timedelta(hours=2)).isoformat()   # its 2 hours beat our 1
+        calls.clear()
+        for k in range(1, 8):                                     # inside the wait: only the other source is asked
+            collect.collect(srcs, root, get, t + timedelta(minutes=15 * k))
+        assert calls == ["u-ct"] * 7
+        site["retry"] = "60"                                      # still busy two hours on: our wait doubles
+        collect.collect(srcs, root, get, t + timedelta(hours=2))
+        assert st()["throttled"] == 2 and st()["wait_until"] == (t + timedelta(hours=4)).isoformat()
+        site["busy"] = False
+        assert collect.collect(srcs, root, get, t + timedelta(hours=4))["coindesk"] == 1
+        assert st()["throttled"] == 0 and st()["wait_until"] is None and st()["error"] is None
+        calls.clear()
+        for k in range(1, 5):                                     # well again: asked hourly, not every 15 minutes
+            collect.collect(srcs, root, get, t + timedelta(hours=4, minutes=15 * k))
+        assert calls.count("u-cd") == 1 and calls.count("u-ct") == 4
+
+
 def test_tags_follow_their_rules():
     assert tag({"source": "rbi", "title": "RBI keeps the repo rate unchanged"}) == \
         {"market": "IN", "kind": "policy", "symbol": None, "coins": [], "importance": "high"}
