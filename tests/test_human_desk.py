@@ -96,7 +96,7 @@ def test_the_server_saves_a_view_and_refuses_the_rest():
         pages, root = Path(d) / "pages", Path(d) / "human"
         pages.mkdir()
         (pages / "index.html").write_text("<p>hi</p>")
-        srv = serve.make_server("127.0.0.1", 0, pages=pages, human_root=root, cal=CAL)
+        srv = serve.make_server("127.0.0.1", 0, pages=pages, human_root=root, cal=CAL, need_login=False)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         port = srv.server_address[1]
 
@@ -116,7 +116,51 @@ def test_the_server_saves_a_view_and_refuses_the_rest():
             assert call("POST", "/api/view", "not json", {"Content-Type": "application/json"})[0] == 400
             assert call("POST", "/api/view", "x" * 5000, {"Content-Type": "application/json"})[0] == 413
             assert call("POST", "/index.html", ok, {"Content-Type": "application/json"})[0] == 404
+            assert call("POST", "/api/view", ok, {"Content-Type": "text/plain"})[0] == 415    # what a form on another site sends
             assert len([r for r in human.records(root) if r["type"] == "HUMAN_VIEW"]) == 1
+            assert call("GET", "/")[0] == 404 or b"<p>hi</p>" in call("GET", "/")[1]           # never a list of files
+            code, body = call("GET", "/api/built")
+            assert code == 200 and json.loads(body)["built"] > 0
+        finally:
+            srv.shutdown()
+
+
+def test_the_tunnels_address_lets_in_only_the_listed_gmail():
+    from dashboard import serve
+
+    class FakeIndia:
+        def snapshot(self):
+            return {"stale": False, "indexes": [{"name": "NIFTY 50", "last": 25700.0}]}
+    with tempfile.TemporaryDirectory() as d:
+        pages, root, allowed = Path(d) / "pages", Path(d) / "human", Path(d) / "access" / "allowed_emails.txt"
+        pages.mkdir()
+        (pages / "index.html").write_text("<p>hi</p>")
+        srv = serve.make_server("127.0.0.1", 0, pages=pages, human_root=root, cal=CAL, allowed_path=allowed, india=FakeIndia())
+        assert srv.RequestHandlerClass.func.need_login            # on this server's own address the lock is on by default
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        port = srv.server_address[1]
+
+        def call(method, path, who=None, body=None):
+            h = {"Content-Type": "application/json"}
+            if who:
+                h[serve.LOGIN_HEADER] = who
+            c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            c.request(method, path, body=body, headers=h)
+            r = c.getresponse()
+            return r.status, r.read(), r.getheader("X-Frame-Options")
+        try:
+            code, body, _ = call("GET", "/index.html", "me@gmail.com")
+            assert code == 403 and b"no Gmail address is allowed yet" in body          # no list: closed
+            allowed.parent.mkdir(parents=True)
+            allowed.write_text("# the holder's own\nMe@Gmail.com\n")
+            assert call("GET", "/index.html")[0] == 403                                # no login header: closed
+            assert call("GET", "/index.html", "someone@gmail.com")[0] == 403           # not on the list: closed
+            assert call("POST", "/api/view", "someone@gmail.com", json.dumps({"up": 60}))[0] == 403
+            code, body, frame = call("GET", "/index.html", "me@gmail.com")
+            assert code == 200 and body == b"<p>hi</p>" and frame == "DENY"
+            code, body, _ = call("GET", "/api/india", "ME@gmail.com")
+            assert code == 200 and json.loads(body)["indexes"][0]["last"] == 25700.0
+            assert call("POST", "/api/view", "me@gmail.com", json.dumps({"up": 60}))[0] == 200
         finally:
             srv.shutdown()
 

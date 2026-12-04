@@ -23,10 +23,12 @@ if [ "${1:-}" = "--install-cron" ]; then
   echo "the NIFTY brain runs by itself at 19:35 on weekdays (log: logs/brain.log)"
   crontab -l | sed -n '/^# >>> market-lab >>>/,/^# <<< market-lab <<</p' | sed 's/^/    /'
 fi
-# The news lab: collect and measure (run_news.py), every time cron calls this script (every 15 minutes).
-# It runs under a time limit and in the background, and a failure never stops the recorder below.
+# The news lab: collect and measure (run_news.py), every time cron calls this script (every 15 minutes),
+# then rebuild the dashboard so it shows what was just collected (deploy/dashboard.sh also restarts a stopped
+# dashboard server). Both run under time limits and in the background; a failure never stops the recorder below.
 if [ ! -t 1 ]; then
-  PYTHONPATH=. setsid nohup timeout 300 .venv/bin/python -u run_news.py tick >>logs/news.log 2>&1 </dev/null &
+  setsid nohup bash -c 'PYTHONPATH=. timeout 300 .venv/bin/python -u run_news.py tick >>logs/news.log 2>&1;
+    timeout 240 deploy/dashboard.sh >>logs/dashboard-build.log 2>&1' </dev/null >/dev/null 2>&1 &
 fi
 # The expiry-day straddle, replayed from the option minutes saved on login days (trading/fno/straddle_replay.py),
 # once the saver has finished; each expiry is written once.

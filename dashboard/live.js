@@ -40,8 +40,14 @@
     });
   }
   var charts = [];
-  window.addEventListener("resize", function () {
-    charts.forEach(function (c) { c[0].applyOptions({ width: c[1].clientWidth }); });
+  window.addEventListener("resize", function () {     // also sent when a hidden segment is opened
+    charts.forEach(function (c) {
+      var w = c[1].clientWidth;
+      if (!w) return;
+      var was = c[0].options().width;
+      c[0].applyOptions({ width: w });
+      if (!was) c[0].timeScale().fitContent();        // drawn while hidden: fit it now that it has a width
+    });
   });
 
   // ---- live crypto

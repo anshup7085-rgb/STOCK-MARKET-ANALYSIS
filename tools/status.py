@@ -108,7 +108,12 @@ def lines() -> list[str]:
     except Exception as exc:                                    # noqa: BLE001 - a status line must not break the rest
         out.append(f"human desk: unreadable ({type(exc).__name__})")
     serving = running("dashboard/serve.py") or running("http.server 8080")
-    out.append(f"dashboard: {'serving' if serving else 'not serving'}")
+    try:
+        allowed = sum(1 for ln in (ROOT / "state" / "access" / "allowed_emails.txt").read_text().splitlines() if "@" in ln)
+    except OSError:
+        allowed = 0
+    out.append(f"dashboard: {'serving' if serving else 'not serving'}; Gmail login: tunnel "
+               f"{'running' if running('cloudflared') else 'not running'}, {allowed} address(es) allowed")
     try:
         out.append(f"free disk: {shutil.disk_usage(ROOT).free / 1e9:.0f} GB")
     except OSError:

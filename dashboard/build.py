@@ -369,8 +369,28 @@ def live(root: Path) -> list[str]:
 def nifty(root: Path) -> list[str]:
     return (["<div class=chart-box><div class=chart-title>NIFTY 50 · daily candles, last 6 months</div>"
              "<div id=nifty-chart class=chart></div></div>"] + market(root)
-            + ["<p class=muted>Indian prices here are end of day, from NSE's own file. Live Indian prices need the "
-               "day's Kite login.</p>"])
+            + ["<p class=muted>Daily candles and the table are end of day, from NSE's own file. Through the day, see "
+               "<b>India right now</b> above (Yahoo, may be delayed).</p>"])
+
+
+def india_now(root: Path) -> list[str]:
+    """Filled in the browser from /api/india (dashboard/india_live.py), every minute while the India segment is open."""
+    return ["<div id=in-tiles class=ticker><p class=muted>Asking for India's prices…</p></div>",
+            "<div class=chart-box><div class=chart-title id=in-chart-title>NIFTY 50 · every minute today</div>"
+            "<div id=in-chart class=chart></div></div><p id=in-note class=muted></p>"]
+
+
+def glance(root: Path) -> list[str]:
+    """The same lines tools/status.py prints for the chat: what ran, when, and what it recorded."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("ml_status", Path(__file__).resolve().parents[1] / "tools" / "status.py")
+    st = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(st)
+    st.ROOT = root
+    rows = st.lines()
+    return (["<ul class=glance>"] + [f"<li>{esc(r)}</li>" for r in rows[1:]] + ["</ul>",
+            "<p class=muted>The same lines as <code>tools/status.py</code>, read when this page was built. "
+            "Paper only: no real money anywhere.</p>"])
 
 
 def nifty_bars(root: Path, n: int = 130) -> list[dict]:
@@ -421,7 +441,8 @@ def crypto_last(root: Path) -> list[dict]:
 
 def page_data(root: Path) -> dict:
     from dashboard import themes
-    out: dict = {"built": datetime.now().isoformat(timespec="seconds")}
+    import time as _time
+    out: dict = {"built": datetime.now().isoformat(timespec="seconds"), "built_ts": _time.time()}
     for key, fn in (("nifty", nifty_bars), ("paper", paper_series), ("crypto_last", crypto_last)):
         try:
             out[key] = fn(root)
@@ -481,21 +502,34 @@ label.sl{display:block;margin:8px 0;font-size:13px}label.sl input{width:100%;acc
 .veil button{position:absolute;inset:30% 8% auto 8%;background:rgba(7,10,16,.92);color:var(--ink);border:1px solid var(--accent);
 border-radius:10px;padding:12px;font-size:13px}.veil.open button{display:none}
 table.ev tr.hi td:first-child{color:#f5a623}table.ev tr.lo td{color:var(--muted)}
+.tabs{max-width:820px;margin:auto;padding:0 10px 8px;display:flex;gap:6px;overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}.tabs button{flex:0 0 auto;background:transparent;color:var(--muted);border:1px solid var(--line);
+border-radius:999px;padding:6px 13px;font:600 12px inherit;letter-spacing:.04em;cursor:pointer}
+.tabs button.on{color:#04111f;background:var(--accent);border-color:var(--accent)}
+main section{display:none}#built-chip{cursor:pointer}
+.itile{flex:0 0 auto;min-width:118px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px;
+display:flex;flex-direction:column;gap:2px}.itile b{font-size:11px;color:var(--muted)}.itile .px{font:600 15px var(--mono)}
+.itile .ch{font:12px var(--mono)}ul.glance{padding-left:18px;margin:0}ul.glance li{margin:0 0 6px;font-size:13px}
 """
+SEGMENTS = (("today", "Today"), ("india", "India"), ("crypto", "Crypto"), ("news", "News"), ("lab", "Research"),
+            ("system", "System"))
+CSS += "".join(f"body[data-seg={k}] main section[data-seg={k}]{{display:block}}" for k, _ in SEGMENTS)
 
 
 def build(root: Path = ROOT) -> str:
     import json
     from dashboard import themes
-    sections = [("Your view: the human desk", human_desk), ("Live crypto", live), ("NIFTY 50 and the market", nifty),
-                ("Coming up: the events calendar", events_section), ("The news lab", news_section),
-                ("Themes: which sectors are moving", themes.section),
-                ("The brain: tomorrow, and its score", brain), ("Crypto: the server's record and the crypto brain", crypto),
-                ("Crypto paper book", crypto_paper),
-                ("Paper books", books),
-                ("Latest research findings", findings), ("Data health", health)]
+    sections = [("today", "Your view: the human desk", human_desk), ("today", "At a glance: what ran and what it recorded", glance),
+                ("today", "Coming up: the events calendar", events_section),
+                ("india", "India right now", india_now), ("india", "NIFTY 50 and the market", nifty),
+                ("india", "Themes: which sectors are moving", themes.section),
+                ("india", "The brain: tomorrow, and its score", brain), ("india", "Paper books", books),
+                ("crypto", "Live crypto", live), ("crypto", "Crypto: the server's record and the crypto brain", crypto),
+                ("crypto", "Crypto paper book", crypto_paper),
+                ("news", "The news lab", news_section),
+                ("lab", "Latest research findings", findings), ("system", "Data health", health)]
     body = []
-    for title, fn in sections:
+    for seg, title, fn in sections:
         try:
             inner = "".join(fn(root))
         except Exception as exc:                                # noqa: BLE001 - one broken section must not hide the rest
@@ -504,14 +538,18 @@ def build(root: Path = ROOT) -> str:
             inner = ("<div id=brain-veil class=veil><div class=inner>" + inner + "</div><button type=button id=veil-open>"
                      "Write your view first, so the brain does not sway you. Tap to show it anyway</button></div>")
         anchor_id = " id=view" if fn is human_desk else ""
-        body.append(f"<section{anchor_id}><h2>{esc(title)}</h2>{inner}</section>")
+        body.append(f"<section{anchor_id} data-seg={seg}><h2>{esc(title)}</h2>{inner}</section>")
     data = json.dumps(page_data(root), separators=(",", ":")).replace("</", "<\\/")
-    script = (Path(__file__).resolve().parent / "live.js").read_text()
+    here = Path(__file__).resolve().parent
+    script = (here / "live.js").read_text() + "\n" + (here / "app.js").read_text()
+    tabs = "".join(f"<button type=button data-seg={k}>{v}</button>" for k, v in SEGMENTS)
     return ("<!doctype html><html lang=en><head><meta charset=utf-8>"
             "<meta name=viewport content='width=device-width,initial-scale=1'><meta name=theme-color content='#070a10'>"
-            f"<title>Market Lab</title><style>{CSS}</style></head><body><header><div class=bar>"
+            f"<title>Market Lab</title><style>{CSS}</style></head><body data-seg=today><header><div class=bar>"
             "<h1>MARKET<span>LAB</span></h1><span id=live-status class='chip wait'>connecting</span>"
-            "<span class=chip>PAPER ONLY</span><a class='chip deskl' href=desk.html>DESK ▸</a><span id=clock></span></div></header>"
+            "<span class=chip>PAPER ONLY</span><span id=built-chip class=chip>updated</span>"
+            "<a class='chip deskl' href=desk.html>DESK ▸</a><span id=clock></span></div>"
+            f"<nav class=tabs>{tabs}</nav></header>"
             f"<main>{''.join(body)}<p class=muted>Built {datetime.now():%d %b %Y, %H:%M} from the server's records. "
             "Read-only: no real money is traded. Charts by TradingView Lightweight Charts.</p></main>"
             f"<script id=data type=application/json>{data}</script><script src=lwc.js></script><script>{script}</script>"
@@ -520,7 +558,7 @@ def build(root: Path = ROOT) -> str:
 
 def main() -> int:
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    tmp = OUT.with_suffix(".tmp")
+    tmp = OUT.with_suffix(f".{os.getpid()}.tmp")             # two builds at once (cron) must not share a file
     tmp.write_text(build())
     os.replace(tmp, OUT)
     from dashboard import desk

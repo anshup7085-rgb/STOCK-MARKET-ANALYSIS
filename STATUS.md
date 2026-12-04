@@ -31,7 +31,8 @@ document is out of date.
 Agreed with the holder: several markets (India and crypto first, then the US and others), many strategies on
 paper, a news lab, the holder's own daily view scored beside the machine's, and one private dashboard.
 The plan: `research/BLUEPRINT.md`. Built so far: the dashboard (`dashboard/build.py`, served by
-`deploy/dashboard.sh` on the holder's private Tailscale network only), with a themes section and, from 27 Nov, a live-terminal look (live crypto
+`deploy/dashboard.sh`; from 4 Dec one page in segments, rebuilt every 15 minutes, reached behind a Gmail login
+through a Cloudflare tunnel, `deploy/PUBLIC_DASHBOARD.md`, or on the holder's Tailscale network), with a themes section and, from 27 Nov, a live-terminal look (live crypto
 prices and charts on the phone, a sector heatmap, NIFTY candles; `dashboard/themes.py`, `dashboard/live.js`) and a
 DESK page of live order flow (`desk.html`, `dashboard/desk.py`), the events calendar and the human desk (served by
 `dashboard/serve.py`).

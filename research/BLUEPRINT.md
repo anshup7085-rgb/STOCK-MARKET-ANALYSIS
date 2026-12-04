@@ -40,9 +40,15 @@ follows it. `STATUS.md` says what is done today; this page is the plan.
 
 ## Seeing the dashboard
 
-The page is built on the server each evening (and on demand, `deploy/dashboard.sh`). It is served only
+From 4 Dec 2026, at the holder's request ("one login using only my Gmail, no Tailscale"): the dashboard is one
+page in segments (Today, India, Crypto, News, Research, System), rebuilt every 15 minutes, with crypto live
+by the tick and India's indexes every minute while it is open. It is reached through a **Cloudflare tunnel
+behind a Gmail login**, and the server checks that login again itself: `deploy/PUBLIC_DASHBOARD.md`. Nothing
+is opened on the server's firewall. The Tailscale way below still works beside it.
+
+The page is built on the server every 15 minutes (and on demand, `deploy/dashboard.sh`). It is also served
 on the server's **Tailscale** address: a free private network between the holder's own devices
-(personal plan, from memory; to be checked on tailscale.com). Nothing is opened to the public internet.
+(personal plan, from memory; to be checked on tailscale.com).
 
 1. Phone: install the Tailscale app, sign in (Google sign-in works).
 2. Server, once: `curl -fsSL https://tailscale.com/install.sh | sh` then `sudo tailscale up`; open the

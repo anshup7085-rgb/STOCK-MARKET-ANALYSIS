@@ -1,35 +1,45 @@
 #!/usr/bin/env bash
-# The dashboard, served PRIVATELY: only on this server's Tailscale address, so only your own devices
-# (signed in to the same Tailscale account) can open it. Never on the public internet. Read-only.
+# The dashboard: build the pages and serve them, never on the public internet.
 #
-#   deploy/dashboard.sh             # build the page and serve it (again, if it stopped)
-#   deploy/dashboard.sh --restart   # the same, restarting the server so new code takes effect
+#   deploy/dashboard.sh             # build the pages and serve them (again, if a server stopped)
+#   deploy/dashboard.sh --restart   # the same, restarting the servers so new code takes effect
 #
-# Then on your phone, with the Tailscale app on: http://<the address it prints>:8080
+# It serves on two addresses:
+#   127.0.0.1:8080   this server only. The Cloudflare tunnel carries it to your phone behind a Gmail login
+#                    (deploy/PUBLIC_DASHBOARD.md); the server also checks the login itself
+#                    (state/access/allowed_emails.txt), so nothing gets in without it.
+#   Tailscale:8080   as before, if Tailscale is installed and connected.
+# Cron calls this every 15 minutes (deploy/crypto.sh), so the pages stay current and a stopped server restarts.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p logs state/dashboard
-PYTHONPATH=. .venv/bin/python dashboard/build.py || exit 1
-if ! command -v tailscale >/dev/null; then
-  echo "Tailscale is not installed on this server yet: see research/BLUEPRINT.md, 'Seeing the dashboard'."
-  echo "The page is built (state/dashboard/index.html) but not served: it is never served publicly."
-  exit 0
+PYTHONPATH=. timeout 180 .venv/bin/python dashboard/build.py || exit 1
+restart=0
+[ "${1:-}" = "--restart" ] && restart=1
+
+serve() {                                            # serve <address> <what it is for>
+  local host="$1"
+  if [ "$restart" = 1 ]; then pkill -f "dashboard/serve.py $host " 2>/dev/null && sleep 1; fi
+  if pgrep -f "dashboard/serve.py $host " >/dev/null; then
+    echo "already serving on $host:8080 ($2)"
+    return
+  fi
+  PYTHONPATH=. setsid nohup .venv/bin/python dashboard/serve.py "$host" 8080 >>logs/dashboard.log 2>&1 </dev/null &
+  sleep 1
+  echo "serving on $host:8080 ($2)"
+}
+
+serve 127.0.0.1 "the Gmail login, through the Cloudflare tunnel"
+if command -v tailscale >/dev/null; then
+  ip="$(tailscale ip -4 2>/dev/null | head -1)"
+  if [ -n "$ip" ]; then
+    pkill -f "http.server 8080 --bind $ip" 2>/dev/null && sleep 1          # the plain file server of before 27 Nov
+    serve "$ip" "Tailscale: http://$ip:8080"
+  fi
 fi
-ip="$(tailscale ip -4 2>/dev/null | head -1)"
-if [ -z "$ip" ]; then
-  echo "Tailscale is installed but not connected: run  sudo tailscale up  and sign in, then run this again."
-  exit 0
+if ! grep -q "@" state/access/allowed_emails.txt 2>/dev/null; then
+  echo "no Gmail address is allowed yet, so the login door stays shut: deploy/PUBLIC_DASHBOARD.md, step 5"
 fi
-# the server: dashboard/serve.py (the pages, and the human desk's one input). It replaced a plain file
-# server on 27 Nov 2026; an old one still running is stopped here. --restart picks up new code.
-pkill -f "http.server 8080 --bind $ip" 2>/dev/null && sleep 1
-if [ "${1:-}" = "--restart" ]; then
-  pkill -f "dashboard/serve.py $ip" 2>/dev/null && sleep 1
+if ! pgrep -x cloudflared >/dev/null; then
+  echo "the Cloudflare tunnel is not running on this server yet: deploy/PUBLIC_DASHBOARD.md, steps 1 to 4"
 fi
-if pgrep -f "dashboard/serve.py $ip" >/dev/null; then
-  echo "already serving: http://$ip:8080"
-  exit 0
-fi
-PYTHONPATH=. setsid nohup .venv/bin/python dashboard/serve.py "$ip" 8080 >>logs/dashboard.log 2>&1 </dev/null &
-sleep 1
-echo "dashboard: http://$ip:8080  (open it on a device signed in to your Tailscale account)"
