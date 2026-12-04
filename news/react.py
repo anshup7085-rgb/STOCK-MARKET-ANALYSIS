@@ -25,6 +25,7 @@ from __future__ import annotations
 import csv
 import json
 import math
+import re
 import statistics
 from datetime import date, datetime, time, timedelta, timezone
 from pathlib import Path
@@ -246,21 +247,30 @@ def reactions(root: Path | None = None) -> list[dict]:
 
 def library(items: list[dict], reacts: list[dict]) -> list[dict]:
     """By kind of news and measure: how many, the median ratio, how often a move was BIG or more, and how
-    often a random moment was (the baseline). A NIFTY session is counted once per kind, however many items
-    of that kind came before it."""
+    often a random moment was (the baseline). One move is counted once per kind, however many items of that
+    kind it followed: a NIFTY or share session once, and a crypto window once, so an item whose window
+    overlaps one already counted for its kind is left out. Feeds re-send a story with an edited headline, and
+    one move draws a burst of stories (the quantum scare of 3 Dec 2026: 40 items, several within an hour);
+    counting each would make news look followed by big moves more often than it is."""
     by_id = {i["id"]: i for i in items}
     groups: dict[tuple[str, str], list[dict]] = {}
     sessions_seen: set[tuple[str, str, str, str]] = set()
-    for r in reacts:
-        it = by_id.get(r["id"])
-        if it is None:
-            continue
+    windows: dict[tuple[str, str], list[datetime]] = {}
+    for r in sorted((r for r in reacts if r["id"] in by_id), key=lambda r: by_id[r["id"]].get("published") or ""):
+        it = by_id[r["id"]]
         kind = tag(it)["kind"]
         if r.get("session"):                     # items of one kind on one day share one move: count it once
             key = (kind, r["measure"], r["session"], r.get("symbol", ""))
             if key in sessions_seen:
                 continue
             sessions_seen.add(key)
+        h = re.search(r" (\d+)m$", r["measure"])
+        if h and it.get("published"):            # items of one kind within one window share one move too
+            start = datetime.fromisoformat(it["published"])
+            starts = windows.setdefault((kind, r["measure"]), [])
+            if any(abs((start - s).total_seconds()) < int(h.group(1)) * 60 for s in starts):
+                continue
+            starts.append(start)
         groups.setdefault((kind, r["measure"]), []).append(r)
     out = []
     for (kind, measure), rs in sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0])):

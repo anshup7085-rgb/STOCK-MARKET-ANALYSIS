@@ -186,6 +186,17 @@ def test_nifty_next_session_and_the_library_count_a_session_once():
                         "big_share": 1.0, "baseline_big": lib[0]["baseline_big"]}]
 
 
+def test_a_burst_of_stories_about_one_crypto_move_counts_it_once():
+    def item(k, hhmm):
+        return {"id": f"c{k}", "source": "coindesk", "title": f"Bitcoin falls on quantum fears ({k})", "summary": "",
+                "published": f"2026-12-03T{hhmm}:00+05:30"}
+    its = [item(0, "14:26"), item(1, "14:26"), item(2, "14:43"), item(3, "16:53")]   # a re-titled copy, a follow-up, a later one
+    rs = [{"id": i["id"], "measure": f"BTC {h}m", "move": -0.05, "normal": 0.002, "ratio": 25.0, "baseline_big": 0.05}
+          for i in its for h in (5, 60)]
+    lib = {g["measure"]: g["n"] for g in react.library(its, rs)}
+    assert lib == {"BTC 5m": 3, "BTC 60m": 2}       # 5 minutes: 14:26, 14:43, 16:53; an hour: 14:26 and 16:53
+
+
 def test_the_dashboard_escapes_what_feeds_say():
     from dashboard import build
     with tempfile.TemporaryDirectory() as d:

@@ -298,8 +298,11 @@ def news_rows(root: Path, n: int = 14) -> list[dict]:
     rs: dict[str, list[dict]] = {}
     for r in react.reactions(nroot):
         rs.setdefault(r["id"], []).append(r)
-    out = []
-    for it in sorted(its, key=lambda i: i.get("published") or i.get("seen") or "", reverse=True):
+    out, shown = [], set()
+    for it in sorted(its, key=lambda i: (i.get("published") or i.get("seen") or "", i.get("seen") or ""), reverse=True):
+        if it.get("published") and (it["source"], it["published"]) in shown:   # one story re-sent, headline edited
+            continue
+        shown.add((it["source"], it.get("published")))
         t = tag(it)
         if t["importance"] == "low" and t["market"] != "CRYPTO":
             continue
