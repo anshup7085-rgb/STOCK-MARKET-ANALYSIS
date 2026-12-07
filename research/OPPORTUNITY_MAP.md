@@ -45,7 +45,9 @@ useful, not yet · **SKIP** not worth it.
 |---|---|---|
 | Copy of `state/` off the server | The journals are the evidence | HAVE: Lightsail automatic snapshots, daily at 22:30 IST, last seven kept (enabled 28 Oct). An off-AWS copy: LATER |
 | A fixed (static) IP for live orders | Required for API orders from 1 April 2026 (Zerodha support page). A Lightsail static IP is free while attached; it is then entered in the Kite developer profile | Before live |
-| Phone-tap confirmation of each live order | You stay in control | Before live |
+| Phone-tap confirmation of each live order | You stay in control | PRACTICE BUILT 7 Dec: the 13:00 ticket, typed back on the dashboard (`trading/fno/rehearsal.py`); the channel's security review is before live |
+| Telegram alerts | The 13:00 ticket is not missed | HAVE since 7 Dec (`tools/telegram_alert.py`): sends only, takes no commands; the bot token lives in memory only |
+| One-tap morning login from the phone | `morning` today needs the server shell. A 9:00 Telegram link to Zerodha's own login page, which sends you back to the dashboard, could start the day. Needs the Gmail-login dashboard first, and the API secret held in memory like the bot token: a security call for the holder | LATER: after the first Thursday |
 | An alert when a runner stops during the day | Today it is noticed only in the evening | LATER |
 | Server reboot on a weekend | Pending system updates | Pending |
 
