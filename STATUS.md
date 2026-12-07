@@ -26,7 +26,7 @@ document is out of date.
 | Option minutes of expiring contracts, saved from Kite | `tools/save_expiring_options.py` | Running |
 | NIFTY and VIX minutes since 2015, from Kite | `tools/index_minutes_download.py` | Starts on the next `morning` |
 | The live path in PRACTICE: a 13:00 ticket on SENSEX Thursdays, typed back on the phone | `trading/fno/rehearsal.py` | From Thu 10 Dec; no order call exists in it (step 65) |
-| Telegram alerts: the 13:00 ticket, reminders, the result | `tools/telegram_alert.py` | Needs the holder's one-time setup (TRADING.md, Alerts); then `deploy/telegram.sh` after each restart (step 66) |
+| Telegram alerts: the 13:00 ticket, reminders, the result | `tools/telegram_alert.py` | Running since 7 Dec; after a server restart, `deploy/telegram.sh` again (step 66) |
 
 ## The plan from 20 Nov 2026: Market Lab
 
