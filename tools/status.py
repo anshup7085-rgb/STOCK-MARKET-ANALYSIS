@@ -112,7 +112,11 @@ def lines() -> list[str]:
         allowed = sum(1 for ln in (ROOT / "state" / "access" / "allowed_emails.txt").read_text().splitlines() if "@" in ln)
     except OSError:
         allowed = 0
-    out.append(f"dashboard: {'serving' if serving else 'not serving'}; Gmail login: tunnel "
+    try:
+        built = datetime.fromtimestamp((ROOT / "state" / "dashboard" / "index.html").stat().st_mtime).strftime("%Y-%m-%d %H:%M")
+    except OSError:
+        built = "never"
+    out.append(f"dashboard: {'serving' if serving else 'not serving'}, last built {built}; Gmail login: tunnel "
                f"{'running' if running('cloudflared') else 'not running'}, {allowed} address(es) allowed")
     try:
         out.append(f"free disk: {shutil.disk_usage(ROOT).free / 1e9:.0f} GB")
