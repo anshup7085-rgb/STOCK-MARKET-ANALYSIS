@@ -41,7 +41,7 @@ from trading.fno.model import (ContractMaster, IndexQuote, OptionContract, Quote
 # Other services' credentials (cloud keys and the like) are not the runner's concern.
 _FORBIDDEN_ENV = re.compile(
     r"((KITE|GROWW|ZERODHA|BROKER)\w*SECRET|^API_SECRET$|_API_SECRET$|TOTP|PASSWORD|PASSWD"
-    r"|^(KITE|GROWW|ZERODHA)_\w*PIN$|^M?PIN$|LIVE_TRADING_ACK)", re.I)
+    r"|^(KITE|GROWW|ZERODHA)_\w*PIN$|^M?PIN$|LIVE_TRADING_ACK|^TELEGRAM_BOT_TOKEN$)", re.I)
 
 
 def refuse_secrets_in_env() -> None:

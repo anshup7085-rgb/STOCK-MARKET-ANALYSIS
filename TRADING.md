@@ -620,6 +620,30 @@ python run_trader.py alert-test --channel call      # rings you; don't answer to
 
 Per-message and per-minute call charges apply — check Twilio's current pricing.
 
+### Telegram: the practice ticket on your phone (free)
+
+`tools/telegram_alert.py` sends, and only this: at 12:30 on a SENSEX expiry day, if `morning` has not run, a
+reminder (again at 16:00: the forward test needs a login that day); at 12:55 a heads-up; at 13:00 the ticket's line
+to type and when it closes; at 13:02 a last-minute reminder if not yet confirmed; then the day's practice result.
+Messages never carry the account's margin or balance. It confirms nothing: you still type the line on the
+dashboard, behind its login.
+
+**The token rule.** The bot token is typed into `deploy/telegram.sh` and lives only in that one process's memory:
+never on disk (the environment-file check refuses it), never beside the Kite login (the runners refuse to start
+with it), never in a log. Never paste it into a chat.
+
+Setup, once:
+
+1. In Telegram, open **@BotFather** (blue tick), send `/newbot`, give it a name, then a username ending in `bot`.
+   BotFather replies with the token. Keep it in your password manager.
+2. Open your new bot and press **Start**.
+3. On the server: `cd ~/STOCK-MARKET-ANALYSIS && PYTHONPATH=. .venv/bin/python tools/telegram_alert.py --setup`,
+   paste the token (hidden). It finds your chat, writes `TELEGRAM_CHAT_ID` to the environment file, and sends a test.
+4. `deploy/telegram.sh` (later just `alerts`), paste the token again: the alerts run until the server restarts.
+   `morning` says so when they are not running. Turn on sound for the bot's chat in Telegram.
+
+Every send is journaled in `state/rehearsal/telegram.jsonl` (when it went out, or why it failed).
+
 ## State layout
 
 ```

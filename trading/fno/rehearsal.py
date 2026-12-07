@@ -20,7 +20,8 @@ What it can never do: there is no order call in this file or anything it imports
 instrument list, last prices, quotes, the margin calculator and the account's margins, all read-only. A KILL file
 (state/rehearsal/KILL or state/KILL) stops new tickets. Records: state/rehearsal/journal.jsonl (hash-chained:
 RH_TICKET, RH_CONFIRMED, RH_UNCONFIRMED, RH_NOT_FILLED, RH_ORDERS, RH_EXIT), tickets and answers as files under
-state/rehearsal/ for the dashboard (dashboard/serve.py: GET /api/tickets, POST /api/confirm).
+state/rehearsal/ for the dashboard (dashboard/serve.py: GET /api/tickets, POST /api/confirm), and
+state/rehearsal/today.json, which tells the Telegram alerts (tools/telegram_alert.py) a ticket is coming.
 
 The stop. The tested rule's stop is on the pair's combined loss, which no exchange order can hold. So the program
 holds it (checked every 10 seconds), and each leg also carries a resting stop-limit at the exchange, far enough out
@@ -183,6 +184,14 @@ def _wait_until(at: time, now_fn, sleep) -> None:
         sleep(wait)
 
 
+def mark_today(out: Path, today, ticket: bool | None, why: str) -> None:
+    """state/rehearsal/today.json: this ran today, and whether a ticket is coming (tools/telegram_alert.py reads it)."""
+    out.mkdir(parents=True, exist_ok=True)
+    tmp = out / "today.json.tmp"
+    tmp.write_text(json.dumps({"day": today.isoformat(), "ticket": ticket, "why": why}))
+    tmp.replace(out / "today.json")
+
+
 def run(kite, now_fn=lambda: datetime.now(IST), sleep=_time.sleep, out: Path = OUT, log=print,
         underlying: str = UNDERLYING) -> dict | None:
     from trading.journal import Journal
@@ -192,13 +201,17 @@ def run(kite, now_fn=lambda: datetime.now(IST), sleep=_time.sleep, out: Path = O
     if any(r["asof"] == today.isoformat() for r in j.records(("RH_TICKET",))):
         log("practice: today's ticket was already made")
         return None
+    mark_today(out, today, None, "started")
     rows = expiring_today(kite, today, (underlying,)).get(underlying)
     if not rows:
+        mark_today(out, today, False, f"{underlying} does not expire today")
         log(f"practice: {underlying} does not expire today ({today})")
         return None
     if now_fn().time() > TICKET_UNTIL:
+        mark_today(out, today, False, "started after 13:01")
         log("practice: started after 13:01, no ticket today")
         return None
+    mark_today(out, today, True, "a ticket at 13:00")
     _wait_until(TICKET_AT, now_fn, sleep)
     why = KillSwitch([out / "KILL", out.parent / "KILL"]).engaged()
     if why:

@@ -56,6 +56,9 @@ main() {   # parsed whole before it runs, so the pull below cannot change it mid
     PYTHONPATH=. setsid nohup timeout 600 .venv/bin/python tools/kite_history_check.py \
       >"logs/kite-history-check-$(date +%F).log" 2>&1 </dev/null &
   fi
+  if [ -n "${TELEGRAM_CHAT_ID:-}" ] && ! pgrep -f "tools/telegram_alert.py --run" >/dev/null; then
+    echo "Telegram alerts are not running (did the server restart?). Start them: $repo/deploy/telegram.sh"
+  fi
   echo
   echo "All set. You can close this window and switch off your laptop or phone."
 }
