@@ -37,6 +37,11 @@ main() {   # parsed whole before it runs, so the pull below cannot change it mid
   # before 13:00 for it; it does nothing on other days. No order is sent.
   PYTHONPATH=. setsid nohup timeout 43200 .venv/bin/python -u -m trading.fno.expiry_paper \
     >>"logs/expiry-paper-$(date +%F).log" 2>&1 </dev/null &
+  # SENSEX's Thursdays: the live path in PRACTICE (trading/fno/rehearsal.py). At 13:00 a ticket appears on the
+  # dashboard; type its line back within 3 minutes. It writes down the exact orders a live step would send and
+  # fills them at live prices on paper. The code has no order call: nothing real can go out.
+  PYTHONPATH=. setsid nohup timeout 43200 .venv/bin/python -u -m trading.fno.rehearsal \
+    >>"logs/rehearsal-$(date +%F).log" 2>&1 </dev/null &
   # On an expiry day, before 15:15: the bid and ask actually quoted at the straddle's 13:00 entry and 15:15
   # square-off, the yardstick for the replay's assumed spread (read-only; does nothing on other days).
   PYTHONPATH=. setsid nohup timeout 43200 .venv/bin/python -u tools/sample_spreads.py \

@@ -209,6 +209,11 @@ def books(root: Path) -> list[str]:
         test_line = sensex_test.line(sensex_test.status(root))
     except Exception as exc:                                    # noqa: BLE001 - the page stands without it
         test_line = f"SENSEX forward test: not read ({type(exc).__name__})"
+    try:
+        from trading.fno import rehearsal
+        practice_line = rehearsal.line(rehearsal.summary(root / "state" / "rehearsal"))
+    except Exception as exc:                                    # noqa: BLE001 - the page stands without it
+        practice_line = f"live path in practice: not read ({type(exc).__name__})"
     v = records(root / "state" / "paper_fno" / "journal.jsonl", "fno-paper")
     settled = [r["payload"]["net"] for r in v if r["type"] == "FNO_SETTLED"]
     if v:
@@ -216,7 +221,8 @@ def books(root: Path) -> list[str]:
                     f"<td class=num>{rupees(sum(settled))}</td><td></td><td></td></tr>")
     return ["<table><tr><th>Paper book</th><th>Trades</th><th>Total</th><th>Today</th><th>Worth now</th></tr>"
             + "".join(rows) + "</table>",
-            f"<p class=muted>{esc(test_line)} (research/PREREGISTRATION_5.md: only day 110 decides).</p>",
+            f"<p class=muted>{esc(test_line)} (research/PREREGISTRATION_5.md: only day 110 decides).</p>"
+            f"<p class=muted>{esc(practice_line)}. No real order can be sent.</p>",
             "<p class=muted>Paper money only. Exploration, not evidence: nothing here has passed a test.</p>"]
 
 
@@ -523,6 +529,13 @@ main section{display:none}#built-chip{cursor:pointer}
 .itile{flex:0 0 auto;min-width:118px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:8px 10px;
 display:flex;flex-direction:column;gap:2px}.itile b{font-size:11px;color:var(--muted)}.itile .px{font:600 15px var(--mono)}
 .itile .ch{font:12px var(--mono)}ul.glance{padding-left:18px;margin:0}ul.glance li{margin:0 0 6px;font-size:13px}
+.ticket{position:sticky;top:0;z-index:20;box-sizing:border-box;max-width:min(820px,calc(100% - 16px));margin:8px auto;background:var(--card2);border:2px solid #f5a623;
+border-radius:12px;padding:12px 14px}.ticket h3{margin:0 0 6px;font-size:15px;color:#f5a623}
+.ticket table{width:100%;font-size:12px;table-layout:fixed}.ticket td{padding:3px 6px 3px 0;vertical-align:top;overflow-wrap:anywhere}.ticket td:first-child{color:var(--muted);width:34%}
+.ticket .say{font:600 14px var(--mono);margin:8px 0;color:var(--ink)}.ticket form{display:flex;gap:6px;flex-wrap:wrap}
+.ticket input{flex:1 1 220px;min-width:0;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;
+padding:10px;font:14px var(--mono);text-transform:uppercase}.ticket button{background:#f5a623;color:#140c00;border:0;border-radius:8px;
+padding:10px 14px;font-weight:700}.ticket .msg{font-size:12px;margin-top:6px}
 """
 SEGMENTS = (("today", "Today"), ("india", "India"), ("crypto", "Crypto"), ("news", "News"), ("lab", "Research"),
             ("system", "System"))

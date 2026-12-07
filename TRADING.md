@@ -519,6 +519,28 @@ step 21). The evening report shows it in its own section when it has run.
 - **Some strategies will skip often**, for budget, margin, spread or depth.
   Each skip is journaled once a day with its reason.
 
+## The live path in practice — SENSEX Thursdays (`trading/fno/rehearsal.py`)
+
+The step before a real order. It runs every part of a live order except sending it.
+
+1. `morning` starts it. On a SENSEX expiry day at 13:00 it builds a **ticket**: 1 lot of the at-the-money
+   straddle, the live bids, the stop in rupees, the estimated loss at the stop, the time exit, and the margin
+   Kite says it needs against what the account has.
+2. The ticket shows at the top of the dashboard. **Type its line back** (e.g. `SELL 1 SENSEX 85000 STRADDLE`)
+   within 3 minutes. Case and spaces do not matter; anything else is refused. No answer, no trade.
+3. Once confirmed it writes down the **exact Kite orders** a live step would send: two SELL LIMIT (MIS, tag
+   `mlab-practice`) and a resting stop-limit BUY per leg far out, in case the program dies. It fills them on paper
+   at the live touch, not below 90% of the ticket's bid.
+4. It watches every 10 s and buys back at the 30% stop or at 15:15, writing down the cancel and exit orders.
+
+```bash
+PYTHONPATH=. .venv/bin/python -m trading.fno.rehearsal --summary   # tickets, confirmed, practice trades
+```
+
+Journal: `state/rehearsal/journal.jsonl`; tickets and answers in `state/rehearsal/tickets/` and `answers/`.
+**No order call exists in this code**, and a test checks it. A real order needs the ROADMAP gates, a review of the
+confirmation channel, and the holder's own shell, as **Modes** above says.
+
 ## Known gaps — read before trusting it
 
 - **No strategy is validated.** Gate 1 ran on real data on 17 Oct 2026 and the

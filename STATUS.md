@@ -25,6 +25,7 @@ document is out of date.
 | Market context recorder (FII positions, VIX, option OI) | `trading/fno/context.py` | Running |
 | Option minutes of expiring contracts, saved from Kite | `tools/save_expiring_options.py` | Running |
 | NIFTY and VIX minutes since 2015, from Kite | `tools/index_minutes_download.py` | Starts on the next `morning` |
+| The live path in PRACTICE: a 13:00 ticket on SENSEX Thursdays, typed back on the phone | `trading/fno/rehearsal.py` | From Thu 10 Dec; no order call exists in it (step 65) |
 
 ## The plan from 20 Nov 2026: Market Lab
 
@@ -68,6 +69,9 @@ Nothing has a measured edge. The correct trading output today is **NO TRADE**.
    every Thursday (SENSEX, the forward test, step 63).** A Thursday missed is not lost: it can be filled later from
    Dhan's expired-option data, at the cost of a month of Dhan's plan. **Log in before 13:00 on Thursdays** and the
    SENSEX straddle is also paper-traded at live prices, sold at the bid, bought back at the ask (step 64).
+   **The development phase has begun (step 65):** at 13:00 on those Thursdays a practice ticket appears on the
+   dashboard. Set a phone alarm for 13:00, open the dashboard, and type the ticket's line back within 3 minutes.
+   Nothing real is sent; it measures what a live step needs: your confirmation in time, Kite's margin, the fill.
 2. ~~Momentum and the opening gap~~: both NO (2 Dec, step 55). Dhan's renewal is not needed: turn it off before 4 Dec.
 3. **Market Lab** (`research/BLUEPRINT.md`): the crypto head runs (steps 31 to 44; the futures desk found no
    edge after costs); the themes page (27 Nov), the human desk (27 Nov) and the news lab (1 Dec, `run_news.py`) are

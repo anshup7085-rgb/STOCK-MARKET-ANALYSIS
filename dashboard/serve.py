@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """
-The dashboard's web server: it serves state/dashboard (the pages), a few read-only answers, and takes one kind of
-input, the holder's daily view for the human desk (brain/human.py).
+The dashboard's web server: it serves state/dashboard (the pages), a few read-only answers, and takes two kinds of
+input: the holder's daily view for the human desk (brain/human.py), and the holder's typed confirmation of a
+PRACTICE ticket (trading/fno/rehearsal.py), which places no order.
 
     PYTHONPATH=. .venv/bin/python dashboard/serve.py 127.0.0.1 8080     # behind the Gmail login (Cloudflare)
     PYTHONPATH=. .venv/bin/python dashboard/serve.py 100.x.y.z 8080     # on the Tailscale address, as before
@@ -18,6 +19,9 @@ Who can reach it. It listens only on the address it is given, never on the publi
     GET  /api/built   when the pages were last built (the page reloads itself when they are newer)
     GET  /api/india   NIFTY 50, NIFTY BANK, SENSEX and India VIX through the day (dashboard/india_live.py)
     POST /api/view    {"up": 0-100, "big": 0-100, "note": "..."}: records a view (either chance may be blank)
+    GET  /api/tickets the practice tickets waiting for a typed confirmation (trading/fno/rehearsal.py)
+    POST /api/confirm {"id": "...", "phrase": "SELL 1 SENSEX 85000 STRADDLE"}: the typed confirmation of one; refused
+                      unless that ticket is waiting and the phrase is its own. Practice: nothing is ever sent
 
 It accepts nothing else: no other path is written to, bodies over 4 KB are refused, a view must be sent as JSON
 (so another web site cannot post one through the holder's browser), every field is checked (brain/human.py),
@@ -49,6 +53,7 @@ def allowed_emails(path: Path = ALLOWED) -> set[str]:
 
 class Handler(SimpleHTTPRequestHandler):
     human_root: Path | None = None
+    practice_root: Path | None = None
     cal = None
     need_login = False
     allowed_path: Path = ALLOWED
@@ -102,6 +107,9 @@ class Handler(SimpleHTTPRequestHandler):
                 from dashboard.india_live import IndiaLive
                 type(self).india = IndiaLive()
             return self._json(200, self.india.snapshot())
+        if path == "/api/tickets":
+            from trading.fno import rehearsal
+            return self._json(200, {"tickets": rehearsal.pending(self.practice_root or rehearsal.OUT)})
         if path == "/api/state":
             from brain import human
             from datetime import datetime
@@ -116,10 +124,11 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):                                          # noqa: N802
         if not self._let_in():
             return None
-        if self.path.split("?")[0] != "/api/view":
+        path = self.path.split("?")[0]
+        if path not in ("/api/view", "/api/confirm"):
             return self._json(404, {"ok": False, "error": "not found"})
         if not (self.headers.get("Content-Type") or "").lower().startswith("application/json"):
-            return self._json(415, {"ok": False, "error": "a view is sent as JSON"})
+            return self._json(415, {"ok": False, "error": "send it as JSON"})
         try:
             size = int(self.headers.get("Content-Length") or 0)
         except ValueError:
@@ -132,6 +141,14 @@ class Handler(SimpleHTTPRequestHandler):
                 raise ValueError("not an object")
         except (ValueError, UnicodeDecodeError):
             return self._json(400, {"ok": False, "error": "not JSON"})
+        if path == "/api/confirm":
+            from trading.fno import rehearsal
+            who = (self.headers.get(LOGIN_HEADER) or "").strip().lower() or "tailscale or this server"
+            try:
+                rec = rehearsal.answer(data.get("id"), data.get("phrase"), who, self.practice_root or rehearsal.OUT)
+            except ValueError as exc:
+                return self._json(400, {"ok": False, "error": str(exc)})
+            return self._json(200, {"ok": True, "confirmed": rec})
         from brain import human
         try:
             rec = human.submit(data.get("up"), data.get("big"), data.get("note", ""), cal=self.cal, root=self.human_root)
@@ -140,13 +157,14 @@ class Handler(SimpleHTTPRequestHandler):
         return self._json(200, {"ok": True, "view": rec})
 
     def log_message(self, fmt, *args):                          # one short line per request, to logs/dashboard.log
-        if self.path.startswith(("/api/built", "/api/india")) and len(args) > 1 and str(args[1])[:1] in "23":
+        if self.path.startswith(("/api/built", "/api/india", "/api/tickets")) and len(args) > 1 and str(args[1])[:1] in "23":
             return                                              # the page's once-a-minute asks, when they succeed
         sys.stderr.write("%s %s\n" % (self.log_date_time_string(), fmt % args))
 
 
 def make_server(host: str, port: int, pages: Path = PAGES, human_root: Path | None = None, cal=None,
-                need_login: bool | None = None, allowed_path: Path = ALLOWED, india=None) -> ThreadingHTTPServer:
+                need_login: bool | None = None, allowed_path: Path = ALLOWED, india=None,
+                practice_root: Path | None = None) -> ThreadingHTTPServer:
     """need_login defaults to True on this server's own address (the tunnel's way in), False elsewhere."""
     if cal is None:
         from market.calendar import load_calendar
@@ -154,7 +172,8 @@ def make_server(host: str, port: int, pages: Path = PAGES, human_root: Path | No
     if need_login is None:
         need_login = host in LOCAL
     handler = type("DeskHandler", (Handler,), {"human_root": human_root, "cal": cal, "need_login": need_login,
-                                               "allowed_path": allowed_path, "india": india})
+                                               "allowed_path": allowed_path, "india": india,
+                                               "practice_root": practice_root})
     return ThreadingHTTPServer((host, port), partial(handler, directory=str(pages)))
 
 

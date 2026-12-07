@@ -89,6 +89,45 @@
     if (document.visibilityState === "visible" && document.body.dataset.seg === "india" && !inTimer) india();
   });
 
+  // ---- practice tickets (trading/fno/rehearsal.py): typed back to confirm; nothing is ever sent to a broker
+  var tkTimer = null, tkShown = "";
+  function drawTickets(list) {
+    var box = $("tickets");
+    if (!list.length) {
+      if (box && box.dataset.done && Date.now() - Number(box.dataset.done) < 60000) return;
+      if (box) box.remove(); tkShown = ""; return;
+    }
+    var t = list[0];
+    if (tkShown === t.id && box) {
+      var left = Math.max(0, Math.round((new Date(t.expires_at) - new Date()) / 1000));
+      var c = box.querySelector(".left"); if (c) c.textContent = left + " s left";
+      return;
+    }
+    if (!box) { box = document.createElement("div"); box.id = "tickets"; box.className = "ticket"; document.body.insertBefore(box, document.body.firstChild); }
+    tkShown = t.id;
+    box.innerHTML = "<h3>PRACTICE ORDER: type it back to confirm <span class='muted left'></span></h3><table>" +
+      t.lines.map(function (r) { return "<tr><td>" + esc(r[0]) + "</td><td>" + esc(r[1]) + "</td></tr>"; }).join("") +
+      "</table><div class=say>" + esc(t.phrase) + "</div><form><input autocomplete=off autocapitalize=characters " +
+      "spellcheck=false placeholder='type the line above'><button>Confirm</button></form><div class=msg></div>";
+    box.querySelector("form").addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var msg = box.querySelector(".msg");
+      fetch("api/confirm", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: t.id, phrase: box.querySelector("input").value }) })
+        .then(function (r) { return r.json(); }).then(function (a) {
+          if (a.ok) { box.dataset.done = String(Date.now()); msg.innerHTML = "<span class=up>Confirmed at " + esc(a.confirmed.confirmed_at.slice(11, 19)) + ". Practice: no real order.</span>"; box.querySelector("form").remove(); }
+          else msg.innerHTML = "<span class=down>" + esc(a.error || "refused") + "</span>";
+        }).catch(function (e) { msg.innerHTML = "<span class=down>" + esc(e.message) + "</span>"; });
+    });
+    drawTickets(list);
+  }
+  function tickets() {
+    fetch("api/tickets", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : { tickets: [] }; })
+      .then(function (d) { drawTickets(d.tickets || []); }).catch(function () {})
+      .then(function () { clearTimeout(tkTimer); tkTimer = setTimeout(tickets, tkShown ? 3000 : 20000); });
+  }
+  tickets();
+
   // ---- keeping the page current
   var chip = $("built-chip"), first = null, touched = Date.now();
   ["touchstart", "keydown", "scroll", "input"].forEach(function (e) { window.addEventListener(e, function () { touched = Date.now(); }, { passive: true }); });
@@ -108,7 +147,7 @@
       if (!b || !b.built) return;
       if (first === null) { first = b.built; return; }
       if (b.built > first) {
-        if (!busy()) { location.reload(); return; }
+        if (!busy() && !tkShown) { location.reload(); return; }
         chip.dataset.fresh = "new";
         chip.textContent = "NEW DATA ↻";
         chip.className = "chip live";
