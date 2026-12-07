@@ -61,8 +61,9 @@ def lines() -> list[str]:
         out.append(sensex_test.line(sensex_test.status(ROOT)))
     except Exception as exc:                                    # noqa: BLE001 - the status stands without it
         out.append(f"SENSEX forward test: not read ({type(exc).__name__})")
-    mins = sorted(p.name[:4] for p in (ROOT / "state" / "index_minutes" / "NIFTY_50").glob("*.csv.gz"))
-    out.append(f"NIFTY minutes on disk: {mins[0] + ' to ' + mins[-1] if mins else 'none yet (needs one `morning`)'}")
+    for label, sub in (("NIFTY", "NIFTY_50"), ("SENSEX", "SENSEX")):
+        mins = sorted(p.name[:4] for p in (ROOT / "state" / "index_minutes" / sub).glob("*.csv.gz"))
+        out.append(f"{label} minutes on disk: {mins[0] + ' to ' + mins[-1] if mins else 'none yet (needs one `morning`)'}")
     # the brains
     for label, sub, mode, kind in (("NIFTY brain", "brain", "brain", "BRAIN"),
                                    ("crypto brain", "crypto/brain", "crypto-brain", "CRYPTO")):

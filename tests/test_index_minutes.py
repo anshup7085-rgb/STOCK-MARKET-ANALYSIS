@@ -32,6 +32,8 @@ class FakeKite:
         self.calls, self.fail_year = [], fail_year
 
     def instruments(self, exch):
+        if exch == "BSE":
+            return [{"tradingsymbol": "SENSEX", "segment": "INDICES", "instrument_token": 265}]
         return [{"tradingsymbol": "NIFTY 50", "segment": "INDICES", "instrument_token": 256265},
                 {"tradingsymbol": "INDIA VIX", "segment": "INDICES", "instrument_token": 264969},
                 {"tradingsymbol": "INFY", "segment": "NSE", "instrument_token": 1}]
@@ -58,9 +60,9 @@ def test_download_windows_skip_and_failure():
         root = Path(tmp)
         k = FakeKite()
         s = dl.save(k, TODAY, root=root, sleep=lambda x: None)
-        assert s["failed"] == 0 and s["fetched"] == 2 * 3, s            # 2015, 2016, 2017 for both
+        assert s["failed"] == 0 and s["fetched"] == 3 * 3, s            # 2015, 2016, 2017 for all three
         assert all(c[2] < TODAY for c in k.calls)                        # never today: it is not over
-        assert {c[0] for c in k.calls} == {256265, 264969}
+        assert {c[0] for c in k.calls} == {256265, 264969, 265}
         m = json.loads((root / "NIFTY_50" / "manifest.json").read_text())
         assert m["years"]["2015"]["complete"] and not m["years"]["2017"]["complete"]
         assert m["years"]["2016"]["sessions"] == m["years"]["2016"]["full_sessions"] == 261
@@ -68,11 +70,26 @@ def test_download_windows_skip_and_failure():
         # a rerun fetches only the year not yet complete
         k2 = FakeKite()
         s2 = dl.save(k2, TODAY, root=root, sleep=lambda x: None)
-        assert s2["skipped"] == 4 and s2["fetched"] == 2 and {c[1].year for c in k2.calls} == {2017}
+        assert s2["skipped"] == 6 and s2["fetched"] == 3 and {c[1].year for c in k2.calls} == {2017}
         # a failing year is counted and keeps the file already there
         before = (root / "NIFTY_50" / "2017.csv.gz").read_bytes()
         s3 = dl.save(FakeKite(fail_year=2017), TODAY + timedelta(days=30), root=root, sleep=lambda x: None)
-        assert s3["failed"] == 2 and (root / "NIFTY_50" / "2017.csv.gz").read_bytes() == before
+        assert s3["failed"] == 3 and (root / "NIFTY_50" / "2017.csv.gz").read_bytes() == before
+        assert json.loads((root / "SENSEX" / "manifest.json").read_text())["exchange"] == "BSE"
+
+
+def test_a_past_year_that_came_back_empty_is_asked_again():
+    class Empty(FakeKite):
+        def historical_data(self, token, start, end, interval):
+            return [] if token == 265 else super().historical_data(token, start, end, interval)
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        dl.save(Empty(), TODAY, root=root, sleep=lambda x: None)
+        m = json.loads((root / "SENSEX" / "manifest.json").read_text())
+        assert not m["years"]["2015"]["complete"] and m["years"]["2015"]["candles"] == 0
+        k = FakeKite()
+        dl.save(k, TODAY, root=root, sleep=lambda x: None)
+        assert {c[1].year for c in k.calls if c[0] == 265} == {2015, 2016, 2017}
 
 
 def test_loader_and_holdout():

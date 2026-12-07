@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """
-Save NIFTY 50 and INDIA VIX one-minute candles from Kite's historical API, 2015 to yesterday. Read-only.
+Save NIFTY 50, INDIA VIX and SENSEX (BSE, added 7 Dec 2026) one-minute candles from Kite's historical API,
+2015 to yesterday. Read-only.
 
     `morning` runs it every day in the background, on the day's login (a second login could end the
     runners' one). The first run fetches about eleven years, some 150 requests, in a few minutes;
     later runs fetch only the current year again, about a dozen requests.
     PYTHONPATH=. python tools/index_minutes_download.py      # by hand, with the day's login in the env
 
-Files: state/index_minutes/{NIFTY_50,INDIA_VIX}/YEAR.csv.gz (time, open, high, low, close) and
+Files: state/index_minutes/{NIFTY_50,INDIA_VIX,SENSEX}/YEAR.csv.gz (time, open, high, low, close) and
 manifest.json beside them (candles, sessions, full sessions, first and last minute, SHA-256). A past
-year saved complete is never fetched again; a year whose fetch failed keeps its older file. Prints
+year saved complete is never fetched again; a past year that came back empty is asked again next time (so a
+refusal is not taken for a year without trading); a year whose fetch failed keeps its older file. Prints
 counts and dates, never a price.
 
 Reading these back goes through trading/fno/index_minutes.py, which keeps the same held-back years
@@ -31,7 +33,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
 ROOT = REPO / "state" / "index_minutes"
-SYMBOLS = ("NIFTY 50", "INDIA VIX")
+SYMBOLS = (("NSE", "NIFTY 50"), ("NSE", "INDIA VIX"), ("BSE", "SENSEX"))     # (exchange, Kite symbol)
 START_YEAR = 2015
 WINDOW_DAYS = 59                 # Kite serves at most 60 days of minute candles a request
 GAP_S = 0.4                      # Kite allows about 3 historical requests a second
@@ -73,10 +75,16 @@ def fetch_year(kite, token: int, year: int, today: date, sleep) -> list[dict]:
 
 
 def save(kite, today: date, root: Path = ROOT, sleep=_time.sleep, now_fn=datetime.now) -> dict:
-    nse = {r["tradingsymbol"]: r for r in kite.instruments("NSE") if r.get("segment") == "INDICES"}
+    lists: dict[str, dict] = {}
     summary = {"fetched": 0, "skipped": 0, "failed": 0, "errors": [], "lines": []}
-    for sym in SYMBOLS:
-        tok = nse.get(sym, {}).get("instrument_token")
+    for exch, sym in SYMBOLS:
+        if exch not in lists:
+            try:
+                lists[exch] = {r["tradingsymbol"]: r for r in kite.instruments(exch) if r.get("segment") == "INDICES"}
+            except Exception as exc:                            # noqa: BLE001 - one exchange failing must not stop the rest
+                lists[exch] = {}
+                summary["errors"].append(f"{exch} instrument list: {type(exc).__name__}: {str(exc)[:80]}")
+        tok = lists[exch].get(sym, {}).get("instrument_token")
         if not tok:
             summary["failed"] += 1
             summary["errors"].append(f"{sym}: not in Kite's instrument list")
@@ -96,7 +104,7 @@ def save(kite, today: date, root: Path = ROOT, sleep=_time.sleep, now_fn=datetim
                 summary["errors"].append(f"{sym} {year}: {type(exc).__name__}: {str(exc)[:80]}")
                 continue
             summary["fetched"] += 1
-            complete = date(year, 12, 31) < today
+            complete = date(year, 12, 31) < today and bool(rows)
             per_day: dict[date, int] = {}
             for r in rows:
                 per_day[r["date"].date()] = per_day.get(r["date"].date(), 0) + 1
@@ -116,7 +124,7 @@ def save(kite, today: date, root: Path = ROOT, sleep=_time.sleep, now_fn=datetim
                                     f"{entry['candles']:,} candles"
                                     + (f", {entry['first'][:10]} to {entry['last'][:10]}" if rows else ""))
             d.mkdir(parents=True, exist_ok=True)
-            manifest.update(symbol=sym, source="Kite historical API, minute")
+            manifest.update(symbol=sym, exchange=exch, source="Kite historical API, minute")
             mpath.write_text(json.dumps(manifest, indent=1, sort_keys=True))
     return summary
 
@@ -132,7 +140,7 @@ def main() -> int:
         return 2
     kite = KiteConnect(api_key=key)
     kite.set_access_token(token)
-    print(f"index minutes, {datetime.now():%Y-%m-%d %H:%M}: NIFTY 50 and INDIA VIX from {START_YEAR}. "
+    print(f"index minutes, {datetime.now():%Y-%m-%d %H:%M}: NIFTY 50, INDIA VIX and SENSEX from {START_YEAR}. "
           "Counts and dates only.", flush=True)
     s = save(kite, date.today())
     print("\n".join(s["lines"]))
