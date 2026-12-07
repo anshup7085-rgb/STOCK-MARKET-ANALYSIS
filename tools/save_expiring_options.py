@@ -38,6 +38,7 @@ from datetime import time as dtime
 from pathlib import Path
 
 from market.config import IST
+from trading.fno.underlyings import UNDERLYINGS
 
 REPO = Path(__file__).resolve().parents[1]
 ROOT = REPO / "state" / "option_minutes"
@@ -45,16 +46,6 @@ START, PAUSE_FROM, RESUME_AT = dtime(15, 50), dtime(15, 58), dtime(17, 20)
 DAY_END = "15:59:00"            # asks for every minute of the day: the F&O close moved past 15:30 in Aug 2026
 GAP_S = 0.5                      # about 2 requests a second; Kite allows 3 on the historical API
 WINDOW_DAYS, MAX_BACK_DAYS = 59, 400
-# underlying -> its options' exchange, its index's (exchange, Kite symbol), the strikes kept (within this
-# fraction of the index), and its folder under ROOT. NIFTY keeps the whole near-money chain, as before;
-# the others keep enough for the expiry-day straddle (an intraday move of 6-8% is rarer than once a decade).
-UNDERLYINGS = {
-    "NIFTY": {"fno": "NFO", "index": ("NSE", "NIFTY 50"), "band": 0.15, "folder": ""},
-    "SENSEX": {"fno": "BFO", "index": ("BSE", "SENSEX"), "band": 0.08, "folder": "SENSEX"},
-    "BANKNIFTY": {"fno": "NFO", "index": ("NSE", "NIFTY BANK"), "band": 0.06, "folder": "BANKNIFTY"},
-    "FINNIFTY": {"fno": "NFO", "index": ("NSE", "NIFTY FIN SERVICE"), "band": 0.06, "folder": "FINNIFTY"},
-    "MIDCPNIFTY": {"fno": "NFO", "index": ("NSE", "NIFTY MID SELECT"), "band": 0.06, "folder": "MIDCPNIFTY"},
-}
 BAND = UNDERLYINGS["NIFTY"]["band"]
 
 

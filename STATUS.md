@@ -66,7 +66,8 @@ Nothing has a measured edge. The correct trading output today is **NO TRADE**.
 1. **The expiry-day straddle, followed forward on paper**, **replayed from saved minutes** (`trading/fno/straddle_replay.py`,
    step 54): a login at any time on the expiry day is enough for that day's record. **Log in every Tuesday (NIFTY) and
    every Thursday (SENSEX, the forward test, step 63).** A Thursday missed is not lost: it can be filled later from
-   Dhan's expired-option data, at the cost of a month of Dhan's plan.
+   Dhan's expired-option data, at the cost of a month of Dhan's plan. **Log in before 13:00 on Thursdays** and the
+   SENSEX straddle is also paper-traded at live prices, sold at the bid, bought back at the ask (step 64).
 2. ~~Momentum and the opening gap~~: both NO (2 Dec, step 55). Dhan's renewal is not needed: turn it off before 4 Dec.
 3. **Market Lab** (`research/BLUEPRINT.md`): the crypto head runs (steps 31 to 44; the futures desk found no
    edge after costs); the themes page (27 Nov), the human desk (27 Nov) and the news lab (1 Dec, `run_news.py`) are

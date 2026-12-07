@@ -32,6 +32,11 @@ main() {   # parsed whole before it runs, so the pull below cannot change it mid
   # SENSEX's Thursdays are the forward test of research/PREREGISTRATION_5.md: log in every Thursday, any time.
   PYTHONPATH=. setsid nohup timeout 43200 .venv/bin/python -u tools/save_expiring_options.py \
     >>"logs/options-save-$(date +%F).log" 2>&1 </dev/null &
+  # SENSEX's Thursdays (and the monthly BANKNIFTY, FINNIFTY, MIDCPNIFTY days): the expiry-day straddle as a PAPER
+  # trade at live prices, sold at the bid at 13:00, bought back at the ask (trading/fno/expiry_paper.py). Log in
+  # before 13:00 for it; it does nothing on other days. No order is sent.
+  PYTHONPATH=. setsid nohup timeout 43200 .venv/bin/python -u -m trading.fno.expiry_paper \
+    >>"logs/expiry-paper-$(date +%F).log" 2>&1 </dev/null &
   # On an expiry day, before 15:15: the bid and ask actually quoted at the straddle's 13:00 entry and 15:15
   # square-off, the yardstick for the replay's assumed spread (read-only; does nothing on other days).
   PYTHONPATH=. setsid nohup timeout 43200 .venv/bin/python -u tools/sample_spreads.py \

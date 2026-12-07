@@ -16,7 +16,6 @@ in state/spreads/journal.jsonl (hash-chained). Prints the median half-spread, ne
 
 from __future__ import annotations
 
-import importlib.util
 import os
 import statistics
 import sys
@@ -26,31 +25,12 @@ from datetime import time as dtime
 from pathlib import Path
 
 from market.config import IST
+from trading.fno.underlyings import UNDERLYINGS, expiring_today
 
 REPO = Path(__file__).resolve().parents[1]
 OUT = REPO / "state" / "spreads"
 TIMES = (("entry", dtime(13, 0, 5)), ("square-off", dtime(15, 15, 5)))
 NEAR = 3                                    # strikes nearest the index
-
-
-def _underlyings() -> dict:
-    spec = importlib.util.spec_from_file_location("save_expiring_options", REPO / "tools" / "save_expiring_options.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.UNDERLYINGS
-
-
-def expiring_today(kite, today: date, underlyings: dict) -> dict[str, list[dict]]:
-    """underlying -> its options expiring today (empty indexes left out)."""
-    out, lists = {}, {}
-    for name, u in underlyings.items():
-        if u["fno"] not in lists:
-            lists[u["fno"]] = kite.instruments(u["fno"])
-        rows = [r for r in lists[u["fno"]] if str(r.get("name")) == name and r.get("expiry") == today
-                and r.get("instrument_type") in ("CE", "PE")]
-        if rows:
-            out[name] = rows
-    return out
 
 
 def half(q: dict) -> dict | None:
@@ -93,11 +73,11 @@ def run(kite, now_fn=lambda: datetime.now(IST), sleep=_time.sleep, out: Path = O
     from trading.journal import Journal
     j = Journal(out / "journal.jsonl", "spreads")
     today = now_fn().date()
-    todo = expiring_today(kite, today, _underlyings())
+    todo = expiring_today(kite, today)
     if not todo:
         log(f"spreads: nothing expires today ({today})")
         return []
-    us = _underlyings()
+    us = UNDERLYINGS
     plan = [("now", now_fn().time())] if once else [(w, t) for w, t in TIMES if now_fn().time() < t]
     if not plan:
         log("spreads: past 15:15, nothing left to sample today")

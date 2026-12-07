@@ -197,6 +197,13 @@ def books(root: Path) -> list[str]:
                     f"{len(v['missed'])} expiry day(s) missed (no login that day)</div></td><td class=num>{v['trades']}</td>"
                     f"<td class='num {cls}'>{rupees(v['net'])}</td><td class=num></td>"
                     f"<td class=muted>at 0.5%: {rupees(v['net_cautious'])}</td></tr>")
+    from trading.fno import expiry_paper
+    eb = expiry_paper.book(root / "state" / "expiry_paper")
+    for u, v in eb["by"].items():
+        cls = "up" if v["net"] > 0 else "down" if v["net"] < 0 else ""
+        rows.append(f"<tr><td>Expiry straddle, {esc(u)}, live prices<div class=muted>paper: sold at the bid at 13:00, "
+                    f"bought back at the ask; no order sent</div></td><td class=num>{v['trades']}</td>"
+                    f"<td class='num {cls}'>{rupees(v['net'])}</td><td class=num></td><td></td></tr>")
     try:
         from trading.fno import sensex_test
         test_line = sensex_test.line(sensex_test.status(root))

@@ -54,6 +54,8 @@ def lines() -> list[str]:
         out.append(f"expiry straddle, replayed from saved minutes, {u}: {v['trades']} expiry day(s), net Rs{v['net']:+,.0f} "
                    f"(Rs{v['net_cautious']:+,.0f} at the cautious spread); missed {len(v['missed'])}"
                    + (f" (last {v['missed'][-1]})" if v["missed"] else ""))
+    from trading.fno import expiry_paper
+    out.append(expiry_paper.line(expiry_paper.book(ROOT / "state" / "expiry_paper")))
     try:
         from trading.fno import sensex_test
         out.append(sensex_test.line(sensex_test.status(ROOT)))
