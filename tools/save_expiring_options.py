@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
 """
-Save the minute-by-minute history of every NIFTY option (and future) about to expire.
+Save the minute-by-minute history of every index option (and future) about to expire: NIFTY (weekly,
+Tuesdays) and SENSEX (weekly, Thursdays, on BSE), and the monthly BANKNIFTY, FINNIFTY and MIDCPNIFTY
+contracts, which expire on NIFTY's last Tuesday of the month.
 
 Kite serves an option's minute candles, with open interest, only while the option is listed;
 once it expires its history is gone from Kite. So every trading day after the close, this
-saves the whole history (from listing) of each NIFTY contract expiring in the next 7 days.
+saves the whole history (from listing) of each contract expiring in the next 7 days.
 The run on expiry day itself captures the complete life of that week's contracts. Over time
 this becomes our own minute-level option history, and the yardstick for any bought data.
+SENSEX's saved Thursdays feed the forward test of the expiry-day straddle (research/PREREGISTRATION_5.md).
 
     `morning` starts it in the background with the day's login; it waits until 15:50 IST, after the F&O
     close (15:40 since 3 Aug 2026 and, as reported, 15:45 from 7 Dec 2026; research/RULES_2026-12.md).
     PYTHONPATH=. python tools/save_expiring_options.py --now     # run at once (needs the login)
 
-Read-only. It never touches an order endpoint. Files: state/option_minutes/EXPIRY/SYMBOL.csv.gz
-(time, open, high, low, close, volume, oi), with manifest.json beside them. A later run
+Read-only. It never touches an order endpoint. Files: state/option_minutes/EXPIRY/SYMBOL.csv.gz for
+NIFTY (the layout since October 2026), state/option_minutes/UNDERLYING/EXPIRY/SYMBOL.csv.gz for the others
+(time, open, high, low, close, volume, oi), with manifest.json beside them (strike, type and lot of each).
+One index failing (BSE's list missing from Kite, say) is reported and the others go on. A later run
 replaces a contract's file only with a history at least as long. It keeps clear of 16:00 to
 17:15 IST, when V's settlement pass reads Kite's closing price. Prints counts, never prices.
 """
@@ -39,8 +44,18 @@ ROOT = REPO / "state" / "option_minutes"
 START, PAUSE_FROM, RESUME_AT = dtime(15, 50), dtime(15, 58), dtime(17, 20)
 DAY_END = "15:59:00"            # asks for every minute of the day: the F&O close moved past 15:30 in Aug 2026
 GAP_S = 0.5                      # about 2 requests a second; Kite allows 3 on the historical API
-BAND = 0.15                      # strikes within 15% of NIFTY
 WINDOW_DAYS, MAX_BACK_DAYS = 59, 400
+# underlying -> its options' exchange, its index's (exchange, Kite symbol), the strikes kept (within this
+# fraction of the index), and its folder under ROOT. NIFTY keeps the whole near-money chain, as before;
+# the others keep enough for the expiry-day straddle (an intraday move of 6-8% is rarer than once a decade).
+UNDERLYINGS = {
+    "NIFTY": {"fno": "NFO", "index": ("NSE", "NIFTY 50"), "band": 0.15, "folder": ""},
+    "SENSEX": {"fno": "BFO", "index": ("BSE", "SENSEX"), "band": 0.08, "folder": "SENSEX"},
+    "BANKNIFTY": {"fno": "NFO", "index": ("NSE", "NIFTY BANK"), "band": 0.06, "folder": "BANKNIFTY"},
+    "FINNIFTY": {"fno": "NFO", "index": ("NSE", "NIFTY FIN SERVICE"), "band": 0.06, "folder": "FINNIFTY"},
+    "MIDCPNIFTY": {"fno": "NFO", "index": ("NSE", "NIFTY MID SELECT"), "band": 0.06, "folder": "MIDCPNIFTY"},
+}
+BAND = UNDERLYINGS["NIFTY"]["band"]
 
 
 def to_csv_gz(rows: list[dict]) -> bytes:
@@ -86,21 +101,41 @@ def keep_clear_of_v(now_fn, sleep) -> None:
         sleep((datetime.combine(now.date(), RESUME_AT, now.tzinfo) - now).total_seconds())
 
 
-def save(kite, today: date, root: Path = ROOT, now_fn=lambda: datetime.now(IST), sleep=_time.sleep,
-         underlying: str = "NIFTY", spot: float | None = None) -> dict:
-    nfo = [r for r in kite.instruments("NFO") if str(r.get("name")) == underlying]
-    if spot is None:
-        idx = [r for r in kite.instruments("NSE") if r.get("tradingsymbol") == "NIFTY 50" and r.get("segment") == "INDICES"]
+def index_level(kite, exch: str, symbol: str, today: date, sleep) -> float | None:
+    """The index's last daily close from Kite's history, else its last traded level."""
+    try:
+        idx = [r for r in kite.instruments(exch) if r.get("tradingsymbol") == symbol and r.get("segment") == "INDICES"]
         sleep(GAP_S)
         days = kite.historical_data(idx[0]["instrument_token"], f"{today - timedelta(days=10)} 09:00:00",
                                     f"{today} 15:30:00", "day") if idx else []
-        spot = days[-1]["close"] if days else None
-    if not spot:
-        return {"error": "no NIFTY level to centre the strikes on"}
+        if days:
+            return float(days[-1]["close"])
+    except Exception:                                           # noqa: BLE001 - fall back to the last traded level
+        pass
+    try:
+        sleep(GAP_S)
+        got = kite.ltp([f"{exch}:{symbol}"]).get(f"{exch}:{symbol}") or {}
+        return float(got["last_price"]) if got.get("last_price") else None
+    except Exception:                                           # noqa: BLE001 - reported by the caller
+        return None
+
+
+def save(kite, today: date, root: Path = ROOT, now_fn=lambda: datetime.now(IST), sleep=_time.sleep,
+         underlying: str = "NIFTY", spot: float | None = None) -> dict:
+    u = UNDERLYINGS[underlying]
+    root = root / u["folder"] if u["folder"] else root
     horizon = today + timedelta(days=7)
-    picked = [r for r in nfo if today <= r["expiry"] <= horizon and (
-        r.get("instrument_type") == "FUT"
-        or (r.get("instrument_type") in ("CE", "PE") and abs(r["strike"] / spot - 1) <= BAND))]
+    listed = [r for r in kite.instruments(u["fno"]) if str(r.get("name")) == underlying]
+    soon = [r for r in listed if today <= r["expiry"] <= horizon]
+    if not soon:
+        return {"expiries": {}, "contracts": 0, "candles": 0, "failed": 0,
+                **({} if listed else {"error": f"no {underlying} contracts in Kite's {u['fno']} list"})}
+    if spot is None:
+        spot = index_level(kite, *u["index"], today, sleep)
+    if not spot:
+        return {"error": f"no {underlying} level to centre the strikes on"}
+    picked = [r for r in soon if r.get("instrument_type") == "FUT"
+              or (r.get("instrument_type") in ("CE", "PE") and abs(r["strike"] / spot - 1) <= u["band"])]
     summary: dict = {"expiries": {}, "contracts": 0, "candles": 0, "failed": 0}
     for r in sorted(picked, key=lambda r: (r["expiry"], r.get("strike", 0), r.get("instrument_type"))):
         keep_clear_of_v(now_fn, sleep)
@@ -127,7 +162,7 @@ def save(kite, today: date, root: Path = ROOT, now_fn=lambda: datetime.now(IST),
             tmp.write_bytes(raw)
             os.replace(tmp, path)
             e["files"][path.name] = {"strike": r.get("strike"), "type": r.get("instrument_type"),
-                                     "candles": len(rows), "first": rows[0]["date"].isoformat(),
+                                     "lot": r.get("lot_size"), "candles": len(rows), "first": rows[0]["date"].isoformat(),
                                      "last": rows[-1]["date"].isoformat(), "sha256": hashlib.sha256(raw).hexdigest()}
         e["contracts"] += 1
         e["candles"] += len(rows)
@@ -137,7 +172,8 @@ def save(kite, today: date, root: Path = ROOT, now_fn=lambda: datetime.now(IST),
         mpath = root / exp / "manifest.json"
         old = json.loads(mpath.read_text()) if mpath.exists() else {"files": {}}
         old["files"].update(e.pop("files"))
-        old.update(expiry=exp, updated_at=now_fn().isoformat(timespec="seconds"), source="Kite historical API, minute, oi")
+        old.update(expiry=exp, underlying=underlying, updated_at=now_fn().isoformat(timespec="seconds"),
+                   source="Kite historical API, minute, oi")
         mpath.parent.mkdir(parents=True, exist_ok=True)
         mpath.write_text(json.dumps(old, indent=1, sort_keys=True))
     return summary
@@ -159,12 +195,17 @@ def main() -> int:
         _time.sleep(wait)
     kite = KiteConnect(api_key=key)
     kite.set_access_token(token)
-    res = save(kite, datetime.now(IST).date())
-    exps = ", ".join(f"{k}: {v['contracts']} contracts, {v['candles']:,} candles" for k, v in res.get("expiries", {}).items())
-    print(f"option minutes saved {datetime.now(IST):%H:%M}: " + (exps or res.get("error", "nothing expiring within 7 days"))
-          + (f"; {res['failed']} failed" if res.get("failed") else ""), flush=True)
-    for line in res.get("errors", [])[:5]:
-        print("  " + line)
+    for name in UNDERLYINGS:
+        try:
+            res = save(kite, datetime.now(IST).date(), underlying=name)
+        except Exception as exc:                                # noqa: BLE001 - one index failing must not stop the rest
+            res = {"error": f"{type(exc).__name__}: {str(exc)[:120]}"}
+        exps = ", ".join(f"{k}: {v['contracts']} contracts, {v['candles']:,} candles" for k, v in res.get("expiries", {}).items())
+        print(f"{name} option minutes saved {datetime.now(IST):%H:%M}: "
+              + (exps or res.get("error", "nothing expiring within 7 days"))
+              + (f"; {res['failed']} failed" if res.get("failed") else ""), flush=True)
+        for line in res.get("errors", [])[:5]:
+            print("  " + line)
     return 0
 
 

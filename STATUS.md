@@ -57,15 +57,16 @@ real data is pending.
 | NIFTY intraday momentum (the first half hour against the last) and fading the opening gap, 2015–2024 | **Both NO**, 2 Dec: gross effects of 1–2 bps a day against 7.7 bps of futures costs (2.9 on options before time decay); the gap's sign does not hold across years. NIFTY's intraday direction family is closed |
 | The brain's BIG forecast as a filter for the expiry-day straddle (skip its top third), 5 indexes, 2021–2024 | **Not adopted**, 2 Dec: it marks somewhat weaker days on NIFTY and BANKNIFTY but does not catch the large losses (25% of NIFTY's worst tenth on skipped days, needed 50%; 2 of 4 other indexes agree, needed 3) |
 | Crypto futures desk (the idea of a post the holder showed: tree model, trades ranked by profit per minute), five coins, Jan 2022 to Oct 2024 (`research/perps_lab.py`) | **No edge**, 27 Nov: the model does predict, but 1 to 8 bps a trade against 16 bps of costs; it loses at 15-, 60- and 240-minute horizons on every coin. With limit orders and honest fills (`research/perps_maker.py`) it still loses 3.4 bps a trade: closed |
-| **Selling the at-the-money straddle on expiry day** | The one effect standing, and on 15 Nov it repeated on all four other indexes tried (SENSEX, BANKNIFTY, FINNIFTY, MIDCPNIFTY), by a rule fixed before their data was read. Still exploration, not a passed test; it is a seller's trade: one lot needs roughly ₹1.5–2.5 lakh of margin. A power check (23 Nov) found a held-back test would pass only about 8% of the time even if the effect is real, so no test slot is spent; it is followed forward on paper. That check measured only the betting statistic; a fixed-size test, measured on 7 Dec (`research/trades_needed.py`), reads 34% (needed 50%): still no slot. NIFTY alone would need about 19 years of Tuesdays; SENSEX alone about 1.3–2.2 years of Thursdays (`research/DECISION_2026-12-07.md`) |
+| **Selling the at-the-money straddle on expiry day** | The one effect standing, and on 15 Nov it repeated on all four other indexes tried (SENSEX, BANKNIFTY, FINNIFTY, MIDCPNIFTY), by a rule fixed before their data was read. Still exploration, not a passed test; it is a seller's trade: one lot needs roughly ₹1.5–2.5 lakh of margin. A power check (23 Nov) found a held-back test would pass only about 8% of the time even if the effect is real, so no test slot is spent; it is followed forward on paper. That check measured only the betting statistic; a fixed-size test, measured on 7 Dec (`research/trades_needed.py`), reads 34% (needed 50%): still no slot. NIFTY alone would need about 19 years of Tuesdays; SENSEX alone about 1.3–2.2 years of Thursdays (`research/DECISION_2026-12-07.md`). **So SENSEX is tested forward:** `research/PREREGISTRATION_5.md` (forward slot 2, bound 7 Dec), the first 110 SENSEX expiry days from Thu 10 Dec 2026, about 2.2 years; only day 110 decides |
 
 Nothing has a measured edge. The correct trading output today is **NO TRADE**.
 
 ## Next, in order
 
-1. **The expiry-day straddle, followed forward on paper** (Tuesdays, `research/INTRADAY_LOG.md` step 34), and from
-   1 Dec also **replayed from saved minutes** (`trading/fno/straddle_replay.py`, step 54): a login at any time on the
-   expiry day is enough for that day's record.
+1. **The expiry-day straddle, followed forward on paper**, **replayed from saved minutes** (`trading/fno/straddle_replay.py`,
+   step 54): a login at any time on the expiry day is enough for that day's record. **Log in every Tuesday (NIFTY) and
+   every Thursday (SENSEX, the forward test, step 63).** A Thursday missed is not lost: it can be filled later from
+   Dhan's expired-option data, at the cost of a month of Dhan's plan.
 2. ~~Momentum and the opening gap~~: both NO (2 Dec, step 55). Dhan's renewal is not needed: turn it off before 4 Dec.
 3. **Market Lab** (`research/BLUEPRINT.md`): the crypto head runs (steps 31 to 44; the futures desk found no
    edge after costs); the themes page (27 Nov), the human desk (27 Nov) and the news lab (1 Dec, `run_news.py`) are

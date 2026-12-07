@@ -93,7 +93,9 @@ def expiries(start: date, end: date, cal=None) -> list[Event]:
         if d.weekday() == BSE_EXPIRY:
             e = _expiry_on(d, cal)
             if start <= e <= end:
-                what = "SENSEX weekly expiry (BSE)" + (f", moved from {d:%a %d %b} (a holiday)" if e != d else "")
+                what = ("SENSEX weekly expiry (BSE)" + (f", moved from {d:%a %d %b} (a holiday)" if e != d else "")
+                        + "; log in any time today: the SENSEX forward test" if e >= date(2026, 12, 10) else
+                        "SENSEX weekly expiry (BSE)" + (f", moved from {d:%a %d %b} (a holiday)" if e != d else ""))
                 out.append(Event(datetime.combine(e, time(15, 30), IST), False, "IN", what, "low", "computed",
                                  "BSE: index options expire on Thursday since 1 Sep 2025 (SEBI); BSE holidays taken as NSE's"))
         d += timedelta(days=1)

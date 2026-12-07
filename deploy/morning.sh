@@ -27,10 +27,15 @@ main() {   # parsed whole before it runs, so the pull below cannot change it mid
   mkdir -p logs
   env -u KITE_ACCESS_TOKEN -u KITE_API_KEY PYTHONPATH=. setsid nohup timeout 300 \
     .venv/bin/python tools/record_context.py >>"logs/context-$(date +%F).log" 2>&1 </dev/null &
-  # After the close: save the minute history of every NIFTY contract expiring within 7 days,
-  # before Kite drops it at expiry (read-only; waits until 15:50, after the F&O close; done before V's 16:00 pass).
+  # After the close: save the minute history of every index contract expiring within 7 days (NIFTY,
+  # SENSEX on Thursdays, the monthly ones), before Kite drops it at expiry (read-only; waits until 15:50).
+  # SENSEX's Thursdays are the forward test of research/PREREGISTRATION_5.md: log in every Thursday, any time.
   PYTHONPATH=. setsid nohup timeout 43200 .venv/bin/python -u tools/save_expiring_options.py \
     >>"logs/options-save-$(date +%F).log" 2>&1 </dev/null &
+  # On an expiry day, before 15:15: the bid and ask actually quoted at the straddle's 13:00 entry and 15:15
+  # square-off, the yardstick for the replay's assumed spread (read-only; does nothing on other days).
+  PYTHONPATH=. setsid nohup timeout 43200 .venv/bin/python -u tools/sample_spreads.py \
+    >>"logs/spreads-$(date +%F).log" 2>&1 </dev/null &
   # NIFTY 50 and INDIA VIX minute candles since 2015 (read-only): the first run fetches about eleven
   # years in a few minutes; later runs only the current year. Same login, for the same reason as below.
   PYTHONPATH=. setsid nohup timeout 1200 .venv/bin/python -u tools/index_minutes_download.py \

@@ -55,6 +55,10 @@ useful, not yet · **SKIP** not worth it.
   included since February 2025. From October 2026 the fee is waived in a month with ₹2,000 or more of
   brokerage (Kite forum, **reported**).
 - Margin needed by each strategy, worked out before any live step.
+- **Margin can earn while it waits (reported, 7 Dec 2026):** liquid funds and LiquidBees pledged at Zerodha count as cash for the 50% cash rule, and intraday option selling may use collateral fully. The straddle is intraday, so its ₹1.5–2.5 lakh a lot could sit in a liquid fund (about 6.3% over the year to April 2026, SBI Liquid) and the straddle's result would add on top. Losses are still settled in cash, so keep cash for a bad day. To confirm with Zerodha before any live step.
+- **A live stop on an index option must be a stop-limit (reported):** exchanges stopped stop-loss market orders on index options in Sept 2021. A stop-limit with a wide limit is the nearest; in a two-minute crash it can still fill late. Solve before any live straddle.
+- **SENSEX's lot becomes 25 for contracts expiring from January 2027** (20 before; BSE notice 20260930-58, reported). From 7 Dec 2026 expiring index contracts stop trading at 15:30 on expiry day, others at 15:45 (reported).
+- **Weekly expiries could end (reported):** a report of Aug 2026 said SEBI was weighing it; its chairman has said they will not be shut down. If they end, the SENSEX test counts monthly expiries and takes years longer (PREREGISTRATION_5 section 8).
 - F&O profit is business income (ITR-3): a chartered accountant once real money starts.
 - **Futures cost more than options per point since April 2026.** A NIFTY futures lot's round trip is about 7.4 index bps (STT 0.05% of the value is most of it); the same exposure through an at-the-money option is about 1.4 bps before theta. Short directional trades should be priced both ways before any is chosen.
 - SEBI keeps changing F&O rules (expiry days, lot sizes, margins): every change goes into the events log.

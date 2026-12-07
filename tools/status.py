@@ -50,9 +50,15 @@ def lines() -> list[str]:
     out.append(f"Kite runners now: {'running' if running('fno explore run') else 'not running'}")
     from trading.fno import straddle_replay
     rp = straddle_replay.summary(ROOT / "state" / "fno_replay")
-    out.append(f"expiry straddle, replayed from saved minutes: {rp['trades']} expiry day(s), net Rs{rp['net']:+,.0f} "
-               f"(Rs{rp['net_cautious']:+,.0f} at the cautious spread); missed {len(rp['missed'])}"
-               + (f" (last {rp['missed'][-1]})" if rp["missed"] else ""))
+    for u, v in (rp["by"] or {"NIFTY": rp}).items():
+        out.append(f"expiry straddle, replayed from saved minutes, {u}: {v['trades']} expiry day(s), net Rs{v['net']:+,.0f} "
+                   f"(Rs{v['net_cautious']:+,.0f} at the cautious spread); missed {len(v['missed'])}"
+                   + (f" (last {v['missed'][-1]})" if v["missed"] else ""))
+    try:
+        from trading.fno import sensex_test
+        out.append(sensex_test.line(sensex_test.status(ROOT)))
+    except Exception as exc:                                    # noqa: BLE001 - the status stands without it
+        out.append(f"SENSEX forward test: not read ({type(exc).__name__})")
     mins = sorted(p.name[:4] for p in (ROOT / "state" / "index_minutes" / "NIFTY_50").glob("*.csv.gz"))
     out.append(f"NIFTY minutes on disk: {mins[0] + ' to ' + mins[-1] if mins else 'none yet (needs one `morning`)'}")
     # the brains

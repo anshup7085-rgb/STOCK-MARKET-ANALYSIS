@@ -191,12 +191,17 @@ def books(root: Path) -> list[str]:
                     f"<td class=num>{rupees(today)}</td><td class=num>{'' if not cap else f'₹{cap + total:,.0f}'}</td></tr>")
     from trading.fno import straddle_replay
     rp = straddle_replay.summary(root / "state" / "fno_replay")
-    if rp["trades"] or rp["missed"]:
-        cls = "up" if rp["net"] > 0 else "down" if rp["net"] < 0 else ""
-        rows.append(f"<tr><td>Expiry straddle, replayed<div class=muted>from saved minutes, 0.2% spread; "
-                    f"{len(rp['missed'])} expiry day(s) missed (no login that day)</div></td><td class=num>{rp['trades']}</td>"
-                    f"<td class='num {cls}'>{rupees(rp['net'])}</td><td class=num></td>"
-                    f"<td class=muted>at 0.5%: {rupees(rp['net_cautious'])}</td></tr>")
+    for u, v in rp["by"].items():
+        cls = "up" if v["net"] > 0 else "down" if v["net"] < 0 else ""
+        rows.append(f"<tr><td>Expiry straddle, {esc(u)}, replayed<div class=muted>from saved minutes, 0.2% spread; "
+                    f"{len(v['missed'])} expiry day(s) missed (no login that day)</div></td><td class=num>{v['trades']}</td>"
+                    f"<td class='num {cls}'>{rupees(v['net'])}</td><td class=num></td>"
+                    f"<td class=muted>at 0.5%: {rupees(v['net_cautious'])}</td></tr>")
+    try:
+        from trading.fno import sensex_test
+        test_line = sensex_test.line(sensex_test.status(root))
+    except Exception as exc:                                    # noqa: BLE001 - the page stands without it
+        test_line = f"SENSEX forward test: not read ({type(exc).__name__})"
     v = records(root / "state" / "paper_fno" / "journal.jsonl", "fno-paper")
     settled = [r["payload"]["net"] for r in v if r["type"] == "FNO_SETTLED"]
     if v:
@@ -204,6 +209,7 @@ def books(root: Path) -> list[str]:
                     f"<td class=num>{rupees(sum(settled))}</td><td></td><td></td></tr>")
     return ["<table><tr><th>Paper book</th><th>Trades</th><th>Total</th><th>Today</th><th>Worth now</th></tr>"
             + "".join(rows) + "</table>",
+            f"<p class=muted>{esc(test_line)} (research/PREREGISTRATION_5.md: only day 110 decides).</p>",
             "<p class=muted>Paper money only. Exploration, not evidence: nothing here has passed a test.</p>"]
 
 

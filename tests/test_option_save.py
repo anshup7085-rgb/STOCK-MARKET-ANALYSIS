@@ -98,6 +98,64 @@ def test_it_keeps_out_of_vs_settlement_window():
     assert waits == []
 
 
+class FakeKiteBSE:
+    """BSE's side: SENSEX options on BFO, the SENSEX index on BSE (its daily history missing, so the last
+    traded level is used), and a NIFTY list with nothing expiring soon."""
+
+    def __init__(self, bfo=True):
+        self.bfo, self.calls = bfo, []
+
+    def instruments(self, exch):
+        if exch == "BSE":
+            return [{"tradingsymbol": "SENSEX", "segment": "INDICES", "instrument_token": 265}]
+        if exch != "BFO" or not self.bfo:
+            return []
+        rows = []
+        for k in (78000, 84500, 85000, 93000):
+            for right in ("CE", "PE"):
+                rows.append({"name": "SENSEX", "instrument_type": right, "expiry": date(2026, 12, 10), "strike": float(k),
+                             "lot_size": 20, "tradingsymbol": f"SENSEX26D10{k}{right}",
+                             "instrument_token": k + (1 if right == "PE" else 0)})
+        rows.append({"name": "BANKEX", "instrument_type": "CE", "expiry": date(2026, 12, 10), "strike": 60000.0,
+                     "lot_size": 30, "tradingsymbol": "BANKEX26D1060000CE", "instrument_token": 5})
+        return rows
+
+    def ltp(self, keys):
+        assert keys == ["BSE:SENSEX"]
+        return {"BSE:SENSEX": {"last_price": 84900.0}}
+
+    def historical_data(self, token, start, end, interval, oi=False):
+        self.calls.append(token)
+        if token == 265:
+            return []
+        d = date.fromisoformat(end[:10])
+        return [{"date": datetime.combine(d, dtime(13, 0), IST), "open": 1, "high": 2, "low": 1, "close": 2,
+                 "volume": 10, "oi": 5}] if date.fromisoformat(start[:10]) <= date(2026, 12, 10) else []
+
+
+def test_sensex_thursdays_are_saved_in_their_own_folder_with_the_lot():
+    root, kite = Path(tempfile.mkdtemp()), FakeKiteBSE()
+    res = so.save(kite, date(2026, 12, 10), root, lambda: datetime(2026, 12, 10, 15, 50, tzinfo=IST), lambda s: None,
+                  underlying="SENSEX")
+    folder = root / "SENSEX" / "2026-12-10"
+    assert sorted(p.name for p in folder.glob("*.csv.gz")) == [
+        "SENSEX26D1084500CE.csv.gz", "SENSEX26D1084500PE.csv.gz", "SENSEX26D1085000CE.csv.gz", "SENSEX26D1085000PE.csv.gz"]
+    assert res["contracts"] == 4                                                 # 78,000 and 93,000 are >8% away
+    man = json.loads((folder / "manifest.json").read_text())
+    assert man["underlying"] == "SENSEX" and man["files"]["SENSEX26D1085000PE.csv.gz"]["lot"] == 20
+    assert man["files"]["SENSEX26D1085000PE.csv.gz"]["type"] == "PE"
+    assert not (root / "2026-12-10").exists()                                    # NIFTY's folders are left alone
+
+
+def test_a_missing_bse_list_is_reported_not_raised():
+    res = so.save(FakeKiteBSE(bfo=False), date(2026, 12, 10), Path(tempfile.mkdtemp()), AFTER_CLOSE, lambda s: None,
+                  underlying="SENSEX")
+    assert res["contracts"] == 0 and "no SENSEX contracts in Kite's BFO list" in res["error"]
+    quiet = so.save(FakeKiteBSE(), date(2026, 12, 1), Path(tempfile.mkdtemp()), AFTER_CLOSE, lambda s: None,
+                    underlying="SENSEX")
+    assert quiet["contracts"] == 0 and "error" not in quiet                      # nothing expiring within 7 days: no ask
+
+
 if __name__ == "__main__":
     import sys
     import traceback

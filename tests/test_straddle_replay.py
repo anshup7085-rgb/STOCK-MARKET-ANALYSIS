@@ -22,17 +22,18 @@ from trading.fno import straddle_replay as sr
 STRIKES = (25950, 26000, 26050)
 
 
-def _spot(t: datetime, jump_at: str | None) -> float:
-    s = 26010.0
+def _spot(t: datetime, jump_at: str | None, base: float = 26010.0) -> float:
+    s = base
     if jump_at and t.strftime("%H:%M") >= jump_at:
         s += 300.0
     return s
 
 
-def _write(folder: Path, day: date, jump_at: str | None = None, sessions=(0,), manifest=True) -> None:
+def _write(folder: Path, day: date, jump_at: str | None = None, sessions=(0,), manifest=True,
+           strikes=STRIKES, base=26010.0, name="NIFTY", lot=None) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     files = {}
-    for k in STRIKES:
+    for k in strikes:
         for right in ("CE", "PE"):
             buf = io.StringIO()
             w = csv.writer(buf)
@@ -41,15 +42,15 @@ def _write(folder: Path, day: date, jump_at: str | None = None, sessions=(0,), m
                 d = day - timedelta(days=back)
                 t = datetime(d.year, d.month, d.day, 9, 15, tzinfo=IST)
                 while t.strftime("%H:%M") <= "15:29":
-                    s = _spot(t, jump_at if back == 0 else None)
+                    s = _spot(t, jump_at if back == 0 else None, base)
                     left = (datetime(d.year, d.month, d.day, 15, 30, tzinfo=IST) - t).total_seconds() / 22500
                     tv = 2 + 60 * left
                     px = round(max(s - k, 0) + tv if right == "CE" else max(k - s, 0) + tv, 2)
                     w.writerow([t.isoformat(), px, px, px, px, 1000, 50000])
                     t += timedelta(minutes=1)
-            name = f"NIFTY26D{day.day:02d}{k}{right}.csv.gz"
-            (folder / name).write_bytes(gzip.compress(buf.getvalue().encode()))
-            files[name] = {"strike": float(k), "type": right}
+            fname = f"{name}26D{day.day:02d}{k}{right}.csv.gz"
+            (folder / fname).write_bytes(gzip.compress(buf.getvalue().encode()))
+            files[fname] = {"strike": float(k), "type": right, **({"lot": lot} if lot else {})}
     if manifest:
         (folder / "manifest.json").write_text(json.dumps({"files": files}))
 
@@ -83,7 +84,8 @@ def test_missed_future_and_held_back_days():
         _write(root / "min" / "2026-12-22", date(2026, 12, 22))              # not yet expired
         _write(root / "min" / "2026-10-13", date(2026, 10, 13))              # in the held-back years
         out = sr.run(root / "min", root / "out", root, log=lambda *a: None, now=AFTER)
-        assert out == [{"expiry": "2026-12-01", "why": "the expiry day's minutes were not saved (no login that day)"}]
+        assert out == [{"underlying": "NIFTY", "expiry": "2026-12-01",
+                        "why": "the expiry day's minutes were not saved (no login that day)"}]
         assert sr.run(root / "min", root / "out", root, log=lambda *a: None, now=AFTER) == []
         assert sr.summary(root / "out")["missed"] == ["2026-12-01"]
         # on the expiry day itself before 15:20, nothing is read or marked
@@ -104,6 +106,34 @@ def test_the_live_paper_trade_of_the_day_is_shown_beside_it():
         j.append("XP_EXIT", day.isoformat(), id="expiry_straddle-1", net=1234.0, R=0.2)
         out = sr.run(root / "min", root / "out", root, log=lambda *a: None, now=AFTER)
         assert out[0]["live_paper"] == {"net": 1234.0, "R": 0.2}
+
+
+def test_sensex_thursdays_are_replayed_beside_nifty_with_their_own_lot():
+    from trading.journal import Journal
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        nifty, sensex = date(2026, 12, 8), date(2026, 12, 10)
+        _write(root / "min" / nifty.isoformat(), nifty)
+        _write(root / "min" / "SENSEX" / sensex.isoformat(), sensex, strikes=(84900, 85000, 85100), base=85020.0,
+               name="SENSEX", lot=20)
+        # a NIFTY record written before the underlying was recorded still counts as NIFTY's
+        j = Journal(root / "out" / "journal.jsonl", "fno-replay")
+        j.append("XR_MISSED", asof="2026-12-08", expiry="2026-12-08", why="old record")
+        out = sr.run(root / "min", root / "out", root, log=lambda *a: None, now=AFTER)
+        assert [(r["underlying"], r["expiry"]) for r in out] == [("SENSEX", "2026-12-10")]
+        t = out[0]
+        assert t["strike"] == 85000 and t["lot"] == 20 and t["live_paper"] is None
+        assert t["result"]["reason"] == "time" and t["cautious"]["net"] < t["result"]["net"]
+        s = sr.summary(root / "out")
+        assert set(s["by"]) == {"NIFTY", "SENSEX"} and s["by"]["SENSEX"]["trades"] == 1
+        assert s["by"]["NIFTY"]["missed"] == ["2026-12-08"] and s["trades"] == 1
+
+
+def test_the_lot_comes_from_the_manifest_else_the_days_exchange_lot():
+    assert sr.lot_for("SENSEX", date(2026, 12, 10), {"files": {"a": {"lot": 20}, "b": {"lot": 20}}}) == 20
+    assert sr.lot_for("SENSEX", date(2026, 12, 31), {}) == 20
+    assert sr.lot_for("SENSEX", date(2027, 1, 7), {}) == 25
+    assert sr.lot_for("NIFTY", date(2026, 12, 8), {"files": {"a": {"strike": 1}}}) == 65
 
 
 if __name__ == "__main__":
