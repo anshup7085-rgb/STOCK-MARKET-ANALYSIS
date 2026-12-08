@@ -49,9 +49,17 @@ def main() -> int:
     kite = KiteConnect(api_key=api_key)
     print("\n1. Open this URL, log in with your own credentials and 2FA:\n", file=out)
     print("   " + kite.login_url(), file=out)
-    print("\n2. After login you land on your redirect URL (a page that does not load). Paste its\n"
-          "   whole address, or just the request_token in it.\n", file=out)
-    request_token = request_token_from(_ask("request_token: "))
+    print("\n2. After login you land on your redirect URL (a page that does not load). Copy the address\n"
+          "   of THAT page (it has request_token=... in it) and paste it here. Not the login link above.\n",
+          file=out)
+    request_token = ""
+    for _ in range(3):
+        request_token = request_token_from(_ask("address after login (or its request_token): "))
+        why = not_a_request_token(request_token, api_key)
+        if not why:
+            break
+        print(why, file=sys.stderr)
+        request_token = ""
     if not request_token:
         print("No request token.", file=sys.stderr)
         return 2
@@ -89,6 +97,16 @@ def main() -> int:
     print(f"   export KITE_API_KEY={api_key}")
     print(f"   export KITE_ACCESS_TOKEN={data['access_token']}\n")
     return 0
+
+
+def not_a_request_token(token: str, api_key: str) -> str:
+    """Why `token` cannot be the login code, or "" if it may be."""
+    if not token:
+        return "Nothing pasted. Paste the address of the page you landed on after logging in."
+    if token == api_key or "kite.zerodha.com" in token or "api_key=" in token:
+        return ("That is the API key from the login link, not the login code. Open the link, log in, then copy the "
+                "address of the page you land on (it has request_token=... in it) and paste that.")
+    return ""
 
 
 def request_token_from(text: str) -> str:
