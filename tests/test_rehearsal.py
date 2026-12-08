@@ -25,7 +25,10 @@ REPO = Path(__file__).resolve().parents[1]
 class MarginKite(FakeKite):
     def basket_order_margins(self, orders, consider_positions=True, mode=None):
         self.asked.append(("basket_order_margins", len(orders)))
-        assert all(o["transaction_type"] == "SELL" and o["order_type"] == "LIMIT" for o in orders)
+        assert all(o["order_type"] == "LIMIT" for o in orders)
+        if any(o["transaction_type"] == "BUY" for o in orders):              # the iron fly: hedged, less margin
+            assert len(orders) == 4
+            return {"initial": {"total": 90000.0}, "final": {"total": 61000.25}}
         return {"initial": {"total": 260000.0}, "final": {"total": 182000.5}}
 
     def margins(self, segment=None):
@@ -57,8 +60,13 @@ def test_a_confirmed_practice_day_writes_the_live_orders_and_fills_them_at_the_t
     assert res["result"] == "time" and res["net"] > 0
     recs = Journal(out / "journal.jsonl", "rehearsal").records()
     kinds = [r["type"] for r in recs]
-    assert kinds == ["RH_TICKET", "RH_CONFIRMED", "RH_ORDERS", "RH_EXIT"]
+    assert kinds == ["RH_TICKET", "RH_FLY_MARGIN", "RH_CONFIRMED", "RH_ORDERS", "RH_EXIT"]
     tk = recs[0]["payload"]
+    fly = recs[1]["payload"]                                  # wings at the listed strikes nearest 85000 +/- 312
+    assert fly["wings"] == {"CE": 85200.0, "PE": 84800.0} and fly["wing_asks"] == {"CE": 153.0, "PE": 153.0}
+    assert fly["straddle_needed"] == 182000.5 and fly["fly_needed"] == 61000.25
+    assert fly["net_credit_pts"] == 6.0 and fly["worst_loss_before_costs"] == 3880.0     # (200 - 6) x 20
+    recs = [r for r in recs if r["type"] != "RH_FLY_MARGIN"]
     assert tk["phrase"] == "SELL 1 SENSEX 85000 STRADDLE" and tk["created_at"][11:19] == "13:00:00"
     lines = dict(tk["lines"])
     assert lines["Mode"].startswith("PRACTICE") and "needed Rs182,000, available Rs50,000" in lines["Margin"]
@@ -133,7 +141,7 @@ def test_a_bid_fallen_below_the_floor_is_not_filled():
     res, _ = _run_with_answer(Falling(c), c, out, phrase=lambda t: t["phrase"], at_second=60)
     assert res["result"] == "not filled"
     kinds = [r["type"] for r in Journal(out / "journal.jsonl", "rehearsal").records()]
-    assert kinds == ["RH_TICKET", "RH_CONFIRMED", "RH_NOT_FILLED"]
+    assert kinds == ["RH_TICKET", "RH_FLY_MARGIN", "RH_CONFIRMED", "RH_NOT_FILLED"]
 
 
 def test_a_sharp_move_closes_at_the_stop():

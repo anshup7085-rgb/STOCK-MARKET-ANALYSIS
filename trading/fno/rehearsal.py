@@ -19,7 +19,7 @@ without months of building. Until then, and until ROADMAP's gates and the holder
 What it can never do: there is no order call in this file or anything it imports. Kite is asked only for its
 instrument list, last prices, quotes, the margin calculator and the account's margins, all read-only. A KILL file
 (state/rehearsal/KILL or state/KILL) stops new tickets. Records: state/rehearsal/journal.jsonl (hash-chained:
-RH_TICKET, RH_CONFIRMED, RH_UNCONFIRMED, RH_NOT_FILLED, RH_ORDERS, RH_EXIT), tickets and answers as files under
+RH_TICKET, RH_FLY_MARGIN, RH_CONFIRMED, RH_UNCONFIRMED, RH_NOT_FILLED, RH_ORDERS, RH_EXIT), tickets and answers as files under
 state/rehearsal/ for the dashboard (dashboard/serve.py: GET /api/tickets, POST /api/confirm), and
 state/rehearsal/today.json, which tells the Telegram alerts (tools/telegram_alert.py) a ticket is coming.
 
@@ -143,6 +143,47 @@ def protection_orders(t: dict, exch: str) -> list[dict]:
     return out
 
 
+def fly_wings(p: dict, rows: list[dict]) -> dict | None:
+    """The iron fly of research/IRON_FLY_2026-12-08.md beside the ticket: a call bought at the listed strike nearest
+    the pair's upper break-even (the strike plus the two bids), a put at the one nearest the lower."""
+    k, credit = p["strike"], p["ce_touch"][0] + p["pe_touch"][0]
+    ces = {r["strike"]: r for r in rows if r["instrument_type"] == "CE" and r["strike"] > k}
+    pes = {r["strike"]: r for r in rows if r["instrument_type"] == "PE" and r["strike"] < k}
+    if not ces or not pes:
+        return None
+    kc = min(ces, key=lambda x: abs(x - (k + credit)))
+    kp = min(pes, key=lambda x: abs(x - (k - credit)))
+    return {"ce": ces[kc], "pe": pes[kp]}
+
+
+def fly_margin(kite, p: dict, rows: list[dict], lot: int, straddle_needed: float | None) -> dict:
+    """What Kite's calculator says the iron fly would need, beside the straddle's figure (read-only; a comparison
+    for research/explore_iron_fly.py, never traded)."""
+    w = fly_wings(p, rows)
+    if w is None:
+        return {"lot": lot, "straddle_needed": straddle_needed, "fly_needed": None, "note": "no listed wing strikes"}
+    u = UNDERLYINGS[p["underlying"]]
+    keys = {leg: f"{u['fno']}:{w[leg.lower()]['tradingsymbol']}" for leg in ("CE", "PE")}
+    q = kite.quote(list(keys.values()))
+    asks = {}
+    for leg, key in keys.items():
+        t = touch(q.get(key))
+        if t is None:
+            return {"lot": lot, "straddle_needed": straddle_needed, "fly_needed": None,
+                    "note": f"no two-sided quote on the {leg} wing"}
+        asks[leg] = t[1]
+    buys = [{"variety": "regular", "exchange": u["fno"], "tradingsymbol": w[leg.lower()]["tradingsymbol"],
+             "transaction_type": "BUY", "quantity": lot * LOTS, "product": "MIS", "order_type": "LIMIT",
+             "price": asks[leg], "validity": "DAY", "tag": TAG} for leg in ("CE", "PE")]
+    m = margin_check(kite, buys + entry_orders(p, lot))
+    k = p["strike"]
+    width = max(w["ce"]["strike"] - k, k - w["pe"]["strike"])
+    net_pts = p["ce_touch"][0] + p["pe_touch"][0] - asks["CE"] - asks["PE"]
+    return {"lot": lot, "strike": k, "wings": {"CE": w["ce"]["strike"], "PE": w["pe"]["strike"]}, "wing_asks": asks,
+            "net_credit_pts": round(net_pts, 2), "worst_loss_before_costs": round((width - net_pts) * lot * LOTS, 2),
+            "straddle_needed": straddle_needed, "fly_needed": m["needed"], "note": m["note"].strip()}
+
+
 def ticket(p: dict, lot: int, margin: dict, now: datetime) -> dict:
     name, k = p["underlying"], p["strike"]
     ce_bid, pe_bid = p["ce_touch"][0], p["pe_touch"][0]
@@ -230,11 +271,19 @@ def run(kite, now_fn=lambda: datetime.now(IST), sleep=_time.sleep, out: Path = O
         return None
     p["underlying"] = underlying
     lot = int(p["ce"].get("lot_size") or 0)
-    tk = ticket(p, lot, margin_check(kite, entry_orders(p, lot)), now_fn())
+    straddle_margin = margin_check(kite, entry_orders(p, lot))
+    tk = ticket(p, lot, straddle_margin, now_fn())
     (out / "tickets").mkdir(parents=True, exist_ok=True)
     (out / "tickets" / f"{tk['id']}.json").write_text(json.dumps(tk, indent=1))
     j.append("RH_TICKET", asof=today.isoformat(), **tk)
     log(f"practice: ticket {tk['id']} on the dashboard until {tk['expires_at'][11:19]}; type: {tk['phrase']}")
+    try:                                                        # after the ticket is up, so it never delays it
+        fm = fly_margin(kite, p, rows, lot, straddle_margin["needed"])
+    except Exception as exc:                                    # noqa: BLE001 - a comparison only
+        fm = {"lot": lot, "straddle_needed": straddle_margin["needed"], "fly_needed": None,
+              "note": f"not read ({type(exc).__name__})"}
+    j.append("RH_FLY_MARGIN", asof=today.isoformat(), id=tk["id"], **fm)
+    log(f"practice: Kite's margin, straddle {fm['straddle_needed']}, iron fly {fm['fly_needed']} {fm.get('note', '')}")
     ans = out / "answers" / f"{tk['id']}.json"
     while not ans.exists() and now_fn() < datetime.fromisoformat(tk["expires_at"]):
         sleep(POLL_S)
