@@ -574,7 +574,9 @@ def build(root: Path = ROOT) -> str:
             f"<title>Market Lab</title><style>{CSS}</style></head><body data-seg=today><header><div class=bar>"
             "<h1>MARKET<span>LAB</span></h1><span id=live-status class='chip wait'>connecting</span>"
             "<span class=chip>PAPER ONLY</span><span id=built-chip class=chip>updated</span>"
-            "<a class='chip deskl' href=desk.html>DESK ▸</a><span id=clock></span></div>"
+            "<a class='chip deskl' href=desk.html>DESK ▸</a>"
+            + ("<a class='chip deskl' href=report.html>REPORT ▸</a>" if (OUT.parent / "report.html").exists() else "")
+            + "<span id=clock></span></div>"
             f"<nav class=tabs>{tabs}</nav></header>"
             f"<main>{''.join(body)}<p class=muted>Built {datetime.now():%d %b %Y, %H:%M} from the server's records. "
             "Read-only: no real money is traded. Charts by TradingView Lightweight Charts.</p></main>"

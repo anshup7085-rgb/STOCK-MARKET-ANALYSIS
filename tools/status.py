@@ -66,6 +66,9 @@ def lines() -> list[str]:
         out.append(rehearsal.line(rehearsal.summary(ROOT / "state" / "rehearsal")))
     except Exception as exc:                                    # noqa: BLE001 - the status stands without it
         out.append(f"live path in practice: not read ({type(exc).__name__})")
+    reps = sorted((ROOT / "state" / "reports").glob("20*.json"))
+    out.append(f"evening report: last built {reps[-1].stem}" if reps else
+               "evening report: none yet (built by itself after 15:50 on trading days; deploy/crypto.sh)")
     out.append("Telegram alerts: " + ("running" if running("tools/telegram_alert.py --run")
                                       else "not running (start them: deploy/telegram.sh)"))
     for label, sub in (("NIFTY", "NIFTY_50"), ("SENSEX", "SENSEX")):

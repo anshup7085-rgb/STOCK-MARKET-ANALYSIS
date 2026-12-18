@@ -13,6 +13,8 @@ What it sends, and when (IST). Nothing else:
     13:00   the ticket: the line to type, and the time it closes
     13:02   if the ticket is still not confirmed: 60 seconds left
     after   the practice result (not confirmed, would not have filled, or closed with its paper net)
+    ~16:00  on every trading day, the evening report's short text once tools/evening_report.py has built it
+            (state/reports/YYYY-MM-DD.json), with the link to its page
 A message carries the strike and the line to type, never the account's margin or balance.
 
 The bot token is typed by the holder in their own shell (deploy/telegram.sh) and held only in this process's
@@ -43,6 +45,8 @@ from market.config import IST                                   # noqa: E402
 from trading.fno import rehearsal                               # noqa: E402
 
 OUT = rehearsal.OUT
+REPORTS = REPO / "state" / "reports"
+REPORT_UNTIL = time(23, 30)
 API = "https://api.telegram.org"
 POLL_S, RETRY_S = 5, 30
 LOGIN_FIRST, LOGIN_SECOND = (time(12, 30), time(13, 0)), (time(16, 0), time(23, 30))
@@ -109,7 +113,17 @@ def _result(root: Path, day: date) -> str | None:
     return f"Practice trade closed {how}: net Rs{p['net']:+,.0f} on paper. No order was sent."
 
 
-def due(now: datetime, root: Path = OUT, cal=None, link: str = "", sensex: bool | None = None) -> list[tuple[str, str]]:
+def _report(reports: Path | None, day: date) -> str | None:
+    if reports is None:
+        return None
+    try:
+        return json.loads((reports / f"{day.isoformat()}.json").read_text()).get("telegram") or None
+    except (OSError, ValueError):
+        return None
+
+
+def due(now: datetime, root: Path = OUT, cal=None, link: str = "", sensex: bool | None = None,
+        reports: Path | None = None) -> list[tuple[str, str]]:
     """The messages that should have gone out by `now`, each with a key that makes it go out once."""
     day, t = now.date(), now.time()
     d = day.isoformat()
@@ -136,13 +150,16 @@ def due(now: datetime, root: Path = OUT, cal=None, link: str = "", sensex: bool 
     res = _result(root, day)
     if res:
         out.append((f"{d}:result", res))
+    rep = _report(reports, day) if t < REPORT_UNTIL else None
+    if rep:
+        out.append((f"{d}:report", rep + (f"\n{link.rstrip('/')}/report.html" if link else "")))
     return out
 
 
 class Notifier:
-    def __init__(self, send, root: Path = OUT, cal=None, link: str = "", log=print):
+    def __init__(self, send, root: Path = OUT, cal=None, link: str = "", log=print, reports: Path | None = None):
         from trading.journal import Journal
-        self.send, self.root, self.cal, self.link, self.log = send, root, cal, link, log
+        self.send, self.root, self.cal, self.link, self.log, self.reports = send, root, cal, link, log, reports
         self.j = Journal(root / "telegram.jsonl", "telegram")
         self.sent = {r["payload"]["key"] for r in self.j.records(("TG_SENT",))}
         self.retry_at: dict[str, datetime] = {}
@@ -155,7 +172,7 @@ class Notifier:
 
     def step(self, now: datetime) -> list[str]:
         went = []
-        for key, text in due(now, self.root, self.cal, self.link, self._sensex(now.date())):
+        for key, text in due(now, self.root, self.cal, self.link, self._sensex(now.date()), self.reports):
             if key in self.sent or self.retry_at.get(key, now) > now:
                 continue
             try:
@@ -174,8 +191,8 @@ class Notifier:
 
 
 def run(send, now_fn=lambda: datetime.now(IST), sleep=_time.sleep, root: Path = OUT, cal=None, link: str = "",
-        log=print, until: datetime | None = None) -> None:
-    n = Notifier(send, root, cal, link, log)
+        log=print, until: datetime | None = None, reports: Path | None = None) -> None:
+    n = Notifier(send, root, cal, link, log, reports)
     while until is None or now_fn() < until:
         n.step(now_fn())
         sleep(POLL_S)
@@ -229,7 +246,8 @@ def main() -> int:
         return 2
     send = sender(_token(), chat)
     try:
-        send("Market Lab alerts are on. On SENSEX Thursdays the 13:00 practice ticket comes here.")
+        send("Market Lab alerts are on. On SENSEX Thursdays the 13:00 practice ticket comes here, "
+             "and the evening report every trading day after the close.")
     except AlertError as exc:
         print(f"could not send the first message: {exc}")
         return 1
@@ -238,7 +256,7 @@ def main() -> int:
         return 0
     from market.calendar import load_calendar
     print(f"telegram alerts running from {datetime.now(IST):%Y-%m-%d %H:%M:%S} IST", flush=True)
-    run(send, cal=load_calendar(), link=os.environ.get("DASHBOARD_URL", "").strip())
+    run(send, cal=load_calendar(), link=os.environ.get("DASHBOARD_URL", "").strip(), reports=REPORTS)
     return 0
 
 

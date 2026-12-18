@@ -35,6 +35,11 @@ fi
 if [ ! -t 1 ] && ! pgrep -f save_expiring_options >/dev/null; then
   PYTHONPATH=. setsid nohup timeout 600 .venv/bin/python -m trading.fno.straddle_replay >>logs/straddle-replay.log 2>&1 </dev/null &
 fi
+# The evening report (tools/evening_report.py): it decides for itself whether to build (a trading day, 15:50 to
+# 23:00 IST, once a day; on an expiry day it waits until 17:00 for the replay above); the Telegram alerts send it.
+if [ ! -t 1 ] && ! pgrep -f "tools/evening_report.py" >/dev/null; then
+  PYTHONPATH=. setsid nohup timeout 300 .venv/bin/python tools/evening_report.py >>logs/evening-report.log 2>&1 </dev/null &
+fi
 if pgrep -f "run_crypto.py live" >/dev/null; then
   [ -t 1 ] && echo "the crypto recorder is running:  tail -5 logs/crypto-live.log"
   exit 0

@@ -624,7 +624,8 @@ Per-message and per-minute call charges apply — check Twilio's current pricing
 
 `tools/telegram_alert.py` sends, and only this: at 12:30 on a SENSEX expiry day, if `morning` has not run, a
 reminder (again at 16:00: the forward test needs a login that day); at 12:55 a heads-up; at 13:00 the ticket's line
-to type and when it closes; at 13:02 a last-minute reminder if not yet confirmed; then the day's practice result.
+to type and when it closes; at 13:02 a last-minute reminder if not yet confirmed; then the day's practice result;
+and on every trading day, once the evening report is built (about 16:00), its short text with the page's link.
 Messages never carry the account's margin or balance. It confirms nothing: you still type the line on the
 dashboard, behind its login.
 
@@ -643,6 +644,21 @@ Setup, once:
    `morning` says so when they are not running. Turn on sound for the bot's chat in Telegram.
 
 Every send is journaled in `state/rehearsal/telegram.jsonl` (when it went out, or why it failed).
+
+### The evening report (built by itself)
+
+`tools/evening_report.py` builds one short page after the close on every trading day: the verdict first, NIFTY's
+day as a chart, the day's pattern (which came first, the low or the high; the range against its 20-day average; VIX;
+sector flows and how many large stocks rose), the real paper result, the "if every signal had been traded" what-if,
+and the next expiry days. Cron runs it through `deploy/crypto.sh` every 15 minutes; it builds once, between 15:50 and
+23:00 IST, and on an expiry day it waits until 17:00 for the straddle replay. Prices are Yahoo's, delayed: the page
+says so. Its pattern lines describe the day; they forecast nothing (STATUS.md: NIFTY's intraday direction has no edge).
+
+    PYTHONPATH=. .venv/bin/python tools/evening_report.py --print   # see today's text now, write nothing
+    PYTHONPATH=. .venv/bin/python tools/evening_report.py --force   # build today's again
+
+It writes `state/reports/YYYY-MM-DD.json` and `state/dashboard/report.html` (the dashboard's REPORT link). The
+Telegram alerts send its text; after pulling this change, restart them once (`deploy/telegram.sh`) so they know to.
 
 ## State layout
 
