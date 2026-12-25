@@ -332,7 +332,8 @@ def telegram_text(r: dict) -> str:
              *[x for x in r["paper"][2:] if "expiry" in x],
              f"System: {r['verdict']} ({r['why']})."]
     if r["next"]:
-        lines.append("Next: " + "; ".join(r["next"]) + ". Run `morning` before 12:30 on those days.")
+        lines.append("Next: " + "; ".join(r["next"]) + ". Log in before 12:30 on those days (the Telegram link, "
+                     "or `morning`).")
     return "\n".join(lines)
 
 

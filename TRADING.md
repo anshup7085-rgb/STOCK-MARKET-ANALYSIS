@@ -622,12 +622,18 @@ Per-message and per-minute call charges apply — check Twilio's current pricing
 
 ### Telegram: the practice ticket on your phone (free)
 
-`tools/telegram_alert.py` sends, and only this: at 12:30 on a SENSEX expiry day, if `morning` has not run, a
-reminder (again at 16:00: the forward test needs a login that day); at 12:55 a heads-up; at 13:00 the ticket's line
-to type and when it closes; at 13:02 a last-minute reminder if not yet confirmed; then the day's practice result;
-and on every trading day, once the evening report is built (about 16:00), its short text with the page's link.
-Messages never carry the account's margin or balance. It confirms nothing: you still type the line on the
-dashboard, behind its login.
+`tools/telegram_alert.py` sends, and only this: at 08:45 on a SENSEX expiry day, if nobody has logged in, the
+phone login link (below), again at 12:30, and at 16:00 (the forward test needs a login that day); at 12:55 a
+heads-up; at 13:00 the ticket's line to type and when it closes; at 13:02 a last-minute reminder if not yet
+confirmed; then the day's practice result; and on every trading day, once the evening report is built (about 16:00),
+its short text with the page's link. Messages never carry the account's margin or balance. It confirms nothing: you
+still type the line on the dashboard, behind its login.
+
+It also answers you, in your own chat only: `status` (the server's status, the same text as `tools/status.py`:
+paste it into the chat with Claude instead of opening the laptop), `login` (the phone login link; `morning` works
+too), `report` (the latest evening report), and anything else gets the list. It only reads: no message can trade,
+log in or change anything. When new code is pulled it restarts itself in the same process, keeping the token in its
+memory, so only a server restart needs the token typed again.
 
 **The token rule.** The bot token is typed into `deploy/telegram.sh` and lives only in that one process's memory:
 never on disk (the environment-file check refuses it), never beside the Kite login (the runners refuse to start
@@ -643,7 +649,47 @@ Setup, once:
 4. `deploy/telegram.sh` (later just `alerts`), paste the token again: the alerts run until the server restarts.
    `morning` says so when they are not running. Turn on sound for the bot's chat in Telegram.
 
-Every send is journaled in `state/rehearsal/telegram.jsonl` (when it went out, or why it failed).
+Every send is journaled in `state/rehearsal/telegram.jsonl` (when it went out, or why it failed; replies to
+your messages as TG_REPLY, with the command only).
+
+### Log in from the phone (no laptop)
+
+Nothing can stay logged in for good. The exchange requires a person to log in by hand once a day (Zerodha: "it is
+mandatory by the exchange that a user has to login manually at least once in a day"), and every API session ends
+before the next trading day. A robot login, with the password and TOTP seed stored on the server, is refused here:
+whoever got into the server would hold the whole account. What can go is everything around the login: the laptop,
+the AWS console, the terminal and the copying. On an expiry day Telegram sends a link at 08:45. Tap it, log in on
+Zerodha's own page, let the phone fill in the API secret, tap Finish. The server then starts the same paper runners
+and jobs `morning` starts (`deploy/start_day.sh`). About 30 seconds.
+
+What it never does: see your password or 2FA (they are typed into Zerodha's page only), read a TOTP seed, keep the
+API secret or the day's token (neither is written to disk, a page or a log; the secret is used for one call), or
+place an order. The login page is `tools/kite_web.py`, served by the dashboard.
+
+Setup, once (about 10 minutes, on the laptop):
+
+1. On the server, put the API key in the environment file. It is not a secret (it is in every login link):
+   `echo 'KITE_API_KEY=your_api_key' >> ~/.config/nse-trader/env`
+2. Give the dashboard an https address on your own devices. Zerodha sends you back only to an https address.
+   1. Tailscale admin console (login.tailscale.com), the DNS page: MagicDNS on, then HTTPS Certificates: Enable.
+      (Tailscale warns that the machine's name goes into public certificate logs: the name says nothing about the
+      account, but keep it plain.)
+   2. On the server: `sudo tailscale serve --bg http://127.0.0.1:8081`. It prints the address, like `https://NAME.TAILNET.ts.net`,
+      and stays on after restarts. Never `tailscale funnel`: that is the public internet (the dashboard refuses it).
+   3. In the environment file, set `DASHBOARD_URL=https://NAME.TAILNET.ts.net` (replace the old line).
+3. At developers.kite.trade, your app, Redirect URL: `https://NAME.TAILNET.ts.net/kite/callback`. `morning` keeps
+   working: on the laptop that page may not load; copy its address into `morning` as before.
+4. Restart the dashboard and the alerts once, so they run the new code (from then on both restart themselves when
+   new code arrives): `deploy/dashboard.sh --restart`, then `alerts` and paste the bot token.
+5. On the phone: the Tailscale app connected (Android: Settings, VPN, Tailscale, Always-on VPN). Send `login` to the
+   bot, tap the link, log in. The first time, let the phone's password manager save the API key and secret.
+
+Every day after: tap the link Telegram sends (or send `login`), log in at Zerodha, tap Finish. If you already are
+logged in, the page says so and does nothing (a second login could cut the runners off). The login updates the code
+first, as `morning` does.
+
+Without step 2 the page still works on the plain Tailscale address (`http://100.x.y.z:8080/login`): after Zerodha,
+copy the address of the page that does not load, come back, and paste it into the page's second box.
 
 ### The evening report (built by itself)
 
@@ -658,7 +704,7 @@ says so. Its pattern lines describe the day; they forecast nothing (STATUS.md: N
     PYTHONPATH=. .venv/bin/python tools/evening_report.py --force   # build today's again
 
 It writes `state/reports/YYYY-MM-DD.json` and `state/dashboard/report.html` (the dashboard's REPORT link). The
-Telegram alerts send its text; after pulling this change, restart them once (`deploy/telegram.sh`) so they know to.
+Telegram alerts send its text, and send it again when you write `report` to the bot.
 
 ## State layout
 

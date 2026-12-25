@@ -2,7 +2,7 @@
 # Telegram alerts for the practice ticket (tools/telegram_alert.py): the 13:00 ticket on SENSEX Thursdays, a
 # reminder if `morning` has not run, and the day's practice result.
 #
-#   deploy/telegram.sh      # or `alerts`: once after each server restart, or when told a new version needs it
+#   deploy/telegram.sh      # or `alerts`: once after each server restart (new code restarts them by itself)
 #
 # It asks for the bot token (hidden as you paste it) and starts the alerts in the background; they run until the
 # server restarts. The token stays in that one process's memory: never written to disk, never shown, never given

@@ -66,8 +66,15 @@ def test_a_practice_thursday_alerts_heads_up_ticket_reminder_and_result_once():
 def test_it_reminds_to_log_in_on_a_sensex_day_only():
     out = Path(tempfile.mkdtemp())
     thu = lambda h, m: Clock(h, m).now()                                     # noqa: E731 - Thu 10 Dec 2026
-    assert [k for k, _ in tg.due(thu(12, 29), out)] == []
+    assert [k for k, _ in tg.due(thu(8, 44), out)] == []
+    assert [k for k, _ in tg.due(thu(8, 46), out)] == ["2026-12-10:login-0"]
+    assert [k for k, _ in tg.due(thu(12, 29), out)] == ["2026-12-10:login-0"]
     assert [k for k, _ in tg.due(thu(12, 31), out)] == ["2026-12-10:login-1"]
+    for t in (thu(8, 46), thu(12, 31), thu(16, 5)):                          # each carries the phone login link
+        (_, text), = tg.due(t, out, link="https://dash.example/")
+        assert "https://dash.example/login" in text, text
+        (_, text), = tg.due(t, out)
+        assert "Run `morning`" in text and "/login" not in text
     assert [k for k, _ in tg.due(thu(14, 0), out)] == []
     assert [k for k, _ in tg.due(thu(16, 5), out)] == ["2026-12-10:login-2"]
     tue = thu(12, 31).replace(day=8)
@@ -76,6 +83,83 @@ def test_it_reminds_to_log_in_on_a_sensex_day_only():
     assert tg.due(thu(12, 31), out) == [] and tg.due(thu(16, 5), out) == []
     rh.mark_today(out, date(2026, 12, 10), False, "started after 13:01")    # and no heads-up without a ticket
     assert tg.due(thu(12, 56), out) == []
+
+
+def test_it_answers_the_holders_chat_only_and_only_reads():
+    out, reports = Path(tempfile.mkdtemp()), Path(tempfile.mkdtemp())
+    (reports / "2026-12-09.json").write_text(json.dumps({"telegram": "Dip bought on a small day."}))
+    now = Clock(14, 0).now()                                                  # between the day's reminders
+    inbox, got, ran = [], [], []
+
+    def status():
+        ran.append(1)
+        return "status at 2026-12-10 20:00 (server time)"
+    n = tg.Notifier(got.append, out, link="https://dash.example", log=lambda *a: None, reports=reports,
+                    poll=lambda: [inbox.pop(0)] if inbox else [], status=status)
+    ts = int(now.timestamp())
+    from datetime import timedelta
+    for text in ("/status@market_lab_bot", "status", "login", "morning", "report", "sell everything"):
+        inbox.append((ts, text))
+        n.step(now)
+        now += timedelta(seconds=11)                                         # it looks every 10 s
+    assert got[0].startswith("status at") and len(ran) == 1                    # a status again within 30 s: no
+    assert "https://dash.example/login" in got[1] and got[1] == got[2]         # "morning" is read as login
+    assert got[3].startswith("Evening report of 2026-12-09:") and "report.html" in got[3]
+    assert got[4] == tg.HELP and "cannot trade" in got[4]                      # anything else: what it can do
+    assert len(got) == 5
+    replies = [r["payload"]["command"] for r in Journal(out / "telegram.jsonl", "telegram").records(("TG_REPLY",))]
+    assert replies == ["status", "login", "login", "report", "help"]
+    inbox.append((ts - 3600, "status"))                                        # sent an hour ago, while down
+    n.step(now.replace(minute=5))
+    assert len(got) == 5
+
+    def api(req, timeout):                                                     # the real poller drops other chats
+        body = json.loads(req.data)
+        assert body["offset"] in (0, 13)
+        return io.BytesIO(json.dumps({"ok": True, "result": [
+            {"update_id": 11, "message": {"chat": {"id": 42}, "date": ts, "text": "status"}},
+            {"update_id": 12, "message": {"chat": {"id": 999}, "date": ts, "text": "status"}},
+            {"update_id": 12, "message": {"chat": {"id": 42}, "date": ts}}]}).encode())
+    poll = tg.poller(TOKEN, "42", urlopen=api)
+    assert poll() == [(ts, "status")]
+    poll()                                                                     # and asks past what it has read
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen.update(kw)
+        import subprocess
+        return subprocess.CompletedProcess(cmd, 0, stdout="x" * 5000, stderr="")
+    import os
+    os.environ["TELEGRAM_BOT_TOKEN"] = TOKEN
+    try:
+        text = tg.server_status(run=fake_run)
+    finally:
+        del os.environ["TELEGRAM_BOT_TOKEN"]
+    assert "TELEGRAM_BOT_TOKEN" not in seen["env"] and len(text) < 4096 and "cut" in text
+
+
+def test_new_code_restarts_the_alerts_in_the_same_process():
+    class Done(Exception):
+        pass
+
+    class W:
+        looks = 0
+
+        def due(self):
+            W.looks += 1
+            return W.looks == 3
+
+        def restart(self):
+            raise Done()
+    c = Clock(10, 0)
+    try:
+        tg.run(lambda t: None, now_fn=c.now, sleep=c.sleep, root=Path(tempfile.mkdtemp()), log=lambda *a: None,
+               watcher=W())
+        raise AssertionError("did not restart")
+    except Done:
+        assert W.looks == 3
+    src = (Path(__file__).resolve().parents[1] / "tools" / "telegram_alert.py").read_text()
+    assert '"--reloaded" not in sys.argv' in src                              # no hello again on a restart
 
 
 def test_a_failed_send_is_journaled_and_retried():

@@ -26,8 +26,9 @@ document is out of date.
 | Option minutes of expiring contracts, saved from Kite | `tools/save_expiring_options.py` | Running |
 | NIFTY and VIX minutes since 2015, from Kite | `tools/index_minutes_download.py` | Starts on the next `morning` |
 | The live path in PRACTICE: a 13:00 ticket on SENSEX Thursdays, typed back on the phone | `trading/fno/rehearsal.py` | From Thu 10 Dec; no order call exists in it (step 65) |
-| Telegram alerts: the 13:00 ticket, reminders, the result | `tools/telegram_alert.py` | Running since 7 Dec; after a server restart, `deploy/telegram.sh` again (step 66) |
-| The evening report: one short page after the close, sent to Telegram | `tools/evening_report.py` | From 18 Dec, built by itself on trading days (step 68); restart the alerts once so they send it |
+| Telegram alerts: the 13:00 ticket, reminders, the result | `tools/telegram_alert.py` | Running since 7 Dec; after a server restart, `deploy/telegram.sh` again (step 66). From step 70 they answer `status`, `login`, `report` and restart themselves on new code |
+| The evening report: one short page after the close, sent to Telegram | `tools/evening_report.py` | From 18 Dec, built by itself on trading days (step 68); the alerts send it after their one restart (step 70) |
+| The phone login: a Telegram link, Zerodha's page, done (no laptop) | `tools/kite_web.py`, `deploy/start_day.sh` | Built 25 Dec (step 70); needs the one-time setup in TRADING.md, "Log in from the phone" |
 
 ## The plan from 20 Nov 2026: Market Lab
 
@@ -70,7 +71,9 @@ Nothing has a measured edge. The correct trading output today is **NO TRADE**.
    step 54): a login at any time on the expiry day is enough for that day's record. **Log in every Tuesday (NIFTY) and
    every Thursday (SENSEX, the forward test, step 63).** **25 Dec: no login since 8 Dec. The Telegram reminders
    went out at 12:30 and 16:00 on all three SENSEX Thursdays (10, 17, 24 Dec) and none was answered, so the test is
-   at 0 of 110 with 3 days to fill, and the practice ticket has never run (step 69).** A Thursday missed is not lost: it can be filled later from
+   at 0 of 110 with 3 days to fill, and the practice ticket has never run (step 69). The holder's reason: the login
+   takes the laptop, the AWS console and the terminal. So it now takes a phone: a Telegram link at 08:45, Zerodha's
+   own page, done (step 70; one-time setup first).** A Thursday missed is not lost: it can be filled later from
    Dhan's expired-option data, at the cost of a month of Dhan's plan. **Log in before 13:00 on Thursdays** and the
    SENSEX straddle is also paper-traded at live prices, sold at the bid, bought back at the ask (step 64).
    **The development phase has begun (step 65):** at 13:00 on those Thursdays a practice ticket appears on the
