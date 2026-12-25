@@ -31,7 +31,7 @@ ENV_FILE = Path(os.environ.get("NSE_TRADER_ENV") or Path.home() / ".config" / "n
 RUNNERS = ("fno-explore", "fno-v")
 KITE_LOGIN = "https://kite.zerodha.com/connect/login"
 CODE = re.compile(r"[A-Za-z0-9]{8,64}")
-PULL_S, START_S = 45, 180
+START_S = 180
 _busy = threading.Lock()                       # one login at a time; dashboard/serve.py waits on it before a restart
 
 
@@ -110,8 +110,9 @@ def exchange(key: str, code: str, secret: str, kite_cls=None) -> str:
 
 def start_day(key: str, token: str, repo: Path = REPO, run=subprocess.run, env_file: Path | None = None,
               day: str | None = None) -> None:
-    """`morning`'s start after its login: update the code, then deploy/start_day.sh with the day's login in its
-    environment only (never an argument, a file or the log)."""
+    """`morning`'s start after its login: deploy/start_day.sh with the day's login in its environment only (never an
+    argument, a file or the log). Unlike `morning` it does not pull new code: on the server, code arrives only
+    after its tests pass (tools/autoupdate.py, each morning) or by the holder's own hand (`git pull`, `morning`)."""
     from market.config import IST
     day = day or datetime.now(IST).date().isoformat()
     (repo / "logs").mkdir(exist_ok=True)
@@ -122,12 +123,6 @@ def start_day(key: str, token: str, repo: Path = REPO, run=subprocess.run, env_f
     with open(repo / "logs" / f"start-day-{day}.log", "a") as log:
         log.write(f"--- phone login at {datetime.now(IST):%H:%M:%S} IST\n")
         log.flush()
-        try:
-            run(["git", "pull", "-q", "--ff-only"], cwd=repo, env=base, stdin=subprocess.DEVNULL, stdout=log,
-                stderr=subprocess.STDOUT, timeout=PULL_S, check=False)
-        except (OSError, subprocess.SubprocessError):
-            log.write("(could not update the code; carrying on with what is here)\n")
-            log.flush()
         env = {**base, "PYTHONPATH": ".", "KITE_API_KEY": key, "KITE_ACCESS_TOKEN": token}
         try:
             r = run(["bash", "deploy/start_day.sh"], cwd=repo, env=env, stdin=subprocess.DEVNULL, stdout=log,

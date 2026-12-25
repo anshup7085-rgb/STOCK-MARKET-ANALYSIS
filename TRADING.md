@@ -632,8 +632,8 @@ still type the line on the dashboard, behind its login.
 It also answers you, in your own chat only: `status` (the server's status, the same text as `tools/status.py`:
 paste it into the chat with Claude instead of opening the laptop), `login` (the phone login link; `morning` works
 too), `report` (the latest evening report), and anything else gets the list. It only reads: no message can trade,
-log in or change anything. When new code is pulled it restarts itself in the same process, keeping the token in its
-memory, so only a server restart needs the token typed again.
+log in or change anything. When new code arrives (the morning update, below, or a `git pull`) it restarts itself in
+the same process, keeping the token in its memory, so only a server restart needs the token typed again.
 
 **The token rule.** The bot token is typed into `deploy/telegram.sh` and lives only in that one process's memory:
 never on disk (the environment-file check refuses it), never beside the Kite login (the runners refuse to start
@@ -666,7 +666,8 @@ What it never does: see your password or 2FA (they are typed into Zerodha's page
 API secret or the day's token (neither is written to disk, a page or a log; the secret is used for one call), or
 place an order. The login page is `tools/kite_web.py`, served by the dashboard.
 
-Setup, once (about 10 minutes, on the laptop):
+Setup, once (about 10 minutes, on the laptop), after `cd ~/STOCK-MARKET-ANALYSIS && git pull`: the last pull you
+need by hand, since from then on the server updates its own code each morning (below).
 
 1. On the server, put the API key in the environment file. It is not a secret (it is in every login link):
    `echo 'KITE_API_KEY=your_api_key' >> ~/.config/nse-trader/env`
@@ -685,11 +686,36 @@ Setup, once (about 10 minutes, on the laptop):
    bot, tap the link, log in. The first time, let the phone's password manager save the API key and secret.
 
 Every day after: tap the link Telegram sends (or send `login`), log in at Zerodha, tap Finish. If you already are
-logged in, the page says so and does nothing (a second login could cut the runners off). The login updates the code
-first, as `morning` does.
+logged in, the page says so and does nothing (a second login could cut the runners off). The phone login does not pull
+new code: the morning update brings it, tested (below). `morning` still pulls, as before.
 
 Without step 2 the page still works on the plain Tailscale address (`http://100.x.y.z:8080/login`): after Zerodha,
 copy the address of the page that does not load, come back, and paste it into the page's second box.
+
+### The server updates its own code (no laptop)
+
+Every morning between 06:30 and 08:30 IST, before any login or market hour, the server fetches new code and moves to
+it only once all of the server's test files have passed on it (`tools/autoupdate.py`, started every 15 minutes by
+`deploy/crypto.sh`; log: `logs/update.log`). The new commit is tested in a copy of its own, outside the checkout, so
+nothing running is touched; the checkout then moves to exactly that commit, and the Telegram alerts and the dashboard
+restart themselves on it. From 08:00 Telegram says once what happened; `status` shows the last result.
+
+It holds back, keeps the code it has and says why when a test fails (tried again only when a newer commit arrives, or
+by hand); when the new code needs a new Python package (it never installs one: `git pull`, then
+`deploy/setup_server.sh`, by hand); when a file changed by hand on the server is one the new code changes too; and when
+the history was rewritten. It waits while the paper runners, a login (`morning` or the phone login) or
+`deploy/setup_server.sh` are running.
+
+It stops for good once live trading is switched on (a live journal, book or execution policy exists): from then on new
+code reaches the server only when you pull it yourself and look. To stop it sooner:
+`echo 'AUTO_UPDATE=off' >> ~/.config/nse-trader/env`.
+
+    PYTHONPATH=. .venv/bin/python tools/autoupdate.py --now   # check now, whatever the hour (every other rule holds)
+
+The risk, said plainly: whatever is pushed to the server's branch runs there the next morning once its tests pass,
+without your eyes on it first, and the tests catch only what they test. The update itself never sees the Kite login or
+the bot token (each test runs without either), but the code it brings runs with them later, as pulled code always
+has. While everything is paper, the worst case is a bad paper day; that is why it ends when live trading starts.
 
 ### The evening report (built by itself)
 

@@ -17,6 +17,8 @@ What it sends, and when (IST). Nothing else:
     after   the practice result (not confirmed, would not have filled, or closed with its paper net)
     ~16:00  on every trading day, the evening report's short text once tools/evening_report.py has built it
             (state/reports/YYYY-MM-DD.json), with the link to its page
+    08:00   when the server's code was updated that morning, or held back, or the update is off: once
+            (tools/autoupdate.py)
 A message carries the strike and the line to type, never the account's margin or balance.
 
 What it answers, in the holder's own chat only (anyone else's messages are dropped unread):
@@ -25,8 +27,9 @@ What it answers, in the holder's own chat only (anyone else's messages are dropp
     report   the latest evening report
     help     this list
 It cannot trade, log in, or change anything on the server: the commands only read. When the checked-out code
-changes, it restarts itself with the new code, keeping the token in its memory (tools/selfupdate.py), so a
-`git pull` never needs the token typed again; only a server restart does.
+changes (the morning auto-update, tools/autoupdate.py, or a `git pull`), it restarts itself with the new code,
+keeping the token in its memory (tools/selfupdate.py), so new code never needs the token typed again; only a server
+restart does.
 
 The bot token is typed by the holder in their own shell (deploy/telegram.sh) and held only in this process's
 memory: never written to disk, never logged, never given to the Kite runners, and this process never gets the Kite
@@ -143,7 +146,7 @@ def login_link(link: str) -> str:
 
 
 def due(now: datetime, root: Path = OUT, cal=None, link: str = "", sensex: bool | None = None,
-        reports: Path | None = None) -> list[tuple[str, str]]:
+        reports: Path | None = None, updates: Path | None = None) -> list[tuple[str, str]]:
     """The messages that should have gone out by `now`, each with a key that makes it go out once."""
     day, t = now.date(), now.time()
     d = day.isoformat()
@@ -177,6 +180,11 @@ def due(now: datetime, root: Path = OUT, cal=None, link: str = "", sensex: bool 
     rep = _report(reports, day) if t < REPORT_UNTIL else None
     if rep:
         out.append((f"{d}:report", rep + (f"\n{link.rstrip('/')}/report.html" if link else "")))
+    if updates is not None:
+        from tools import autoupdate
+        got = autoupdate.note(updates, day) if autoupdate.NOTE_FROM <= t < REPORT_UNTIL else None
+        if got:
+            out.append(got)
     return out
 
 
@@ -241,10 +249,10 @@ def poller(token: str, chat_id: str, urlopen=urllib.request.urlopen):
 
 class Notifier:
     def __init__(self, send, root: Path = OUT, cal=None, link: str = "", log=print, reports: Path | None = None,
-                 poll=None, status=server_status):
+                 poll=None, status=server_status, updates: Path | None = None):
         from trading.journal import Journal
         self.send, self.root, self.cal, self.link, self.log, self.reports = send, root, cal, link, log, reports
-        self.poll, self.status = poll, status
+        self.poll, self.status, self.updates = poll, status, updates
         self.j = Journal(root / "telegram.jsonl", "telegram")
         self.sent = {r["payload"]["key"] for r in self.j.records(("TG_SENT",))}
         self.retry_at: dict[str, datetime] = {}
@@ -260,7 +268,8 @@ class Notifier:
 
     def step(self, now: datetime) -> list[str]:
         went = []
-        for key, text in due(now, self.root, self.cal, self.link, self._sensex(now.date()), self.reports):
+        for key, text in due(now, self.root, self.cal, self.link, self._sensex(now.date()), self.reports,
+                             self.updates):
             if key in self.sent or self.retry_at.get(key, now) > now:
                 continue
             try:
@@ -311,8 +320,9 @@ class Notifier:
 
 
 def run(send, now_fn=lambda: datetime.now(IST), sleep=_time.sleep, root: Path = OUT, cal=None, link: str = "",
-        log=print, until: datetime | None = None, reports: Path | None = None, poll=None, watcher=None) -> None:
-    n = Notifier(send, root, cal, link, log, reports, poll)
+        log=print, until: datetime | None = None, reports: Path | None = None, poll=None, watcher=None,
+        updates: Path | None = None) -> None:
+    n = Notifier(send, root, cal, link, log, reports, poll, updates=updates)
     while until is None or now_fn() < until:
         n.step(now_fn())
         if watcher is not None and watcher.due():               # new code: the same process, the same token
@@ -386,7 +396,8 @@ def main() -> int:
     print(f"telegram alerts running from {datetime.now(IST):%Y-%m-%d %H:%M:%S} IST"
           + (" (restarted on new code)" if "--reloaded" in sys.argv else ""), flush=True)
     run(send, cal=load_calendar(), link=os.environ.get("DASHBOARD_URL", "").strip(), reports=REPORTS,
-        poll=poller(token, chat), watcher=Watcher("tools.telegram_alert", log=lambda m: print(m, flush=True)))
+        poll=poller(token, chat), watcher=Watcher("tools.telegram_alert", log=lambda m: print(m, flush=True)),
+        updates=REPO / "state" / "update")
     return 0
 
 

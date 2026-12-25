@@ -82,9 +82,8 @@ def test_a_login_starts_the_day_with_the_token_in_the_environment_only():
     res = kw.finish(f"https://dash.example/kite/callback?action=login&status=success&request_token={CODE}", SECRET,
                     env_file=_env(tmp), repo=tmp, kite_cls=FakeKite, run=sh, ls=sh.ls)
     assert res["ok"] and res["running"] == ["fno-explore", "fno-v"]
-    assert sh.cmds[0][:2] == ["git", "pull"] and sh.cmds[1] == ["bash", "deploy/start_day.sh"]
-    assert sh.envs[1]["KITE_ACCESS_TOKEN"] == TOKEN and sh.envs[1]["KITE_API_KEY"] == KEY
-    assert "KITE_ACCESS_TOKEN" not in sh.envs[0]                                 # git never gets it
+    assert sh.cmds == [["bash", "deploy/start_day.sh"]]                          # no `git pull`: only tested code
+    assert sh.envs[0]["KITE_ACCESS_TOKEN"] == TOKEN and sh.envs[0]["KITE_API_KEY"] == KEY
     for cmd in sh.cmds:                                                          # never an argument
         assert TOKEN not in " ".join(cmd) and SECRET not in " ".join(cmd)
     for f in tmp.rglob("*"):                                                     # never a file, nor the log

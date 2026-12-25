@@ -142,6 +142,10 @@ Rules for an agent working in this repo:
   goes in code; the record of what it did stays as it was.
 - **Never handle 2FA material.** No TOTP seeds, passwords, PINs or API secrets in
   code, env files or messages. Tokens are minted by the user by hand.
+- **What you push runs on the server.** Each morning the server moves to the newest
+  commit on its branch once the server's test files pass on it (`tools/autoupdate.py`).
+  Push only code whose tests you ran, put a new test file on `deploy/setup_server.sh`'s
+  list, and never weaken the update's rule that it stops for good once live trading is on.
 - If asked to trade live, explain what the broker authorisation model and the
   gates require (`python run_trader.py gates`) rather than working around them.
 

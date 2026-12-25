@@ -29,6 +29,7 @@ document is out of date.
 | Telegram alerts: the 13:00 ticket, reminders, the result | `tools/telegram_alert.py` | Running since 7 Dec; after a server restart, `deploy/telegram.sh` again (step 66). From step 70 they answer `status`, `login`, `report` and restart themselves on new code |
 | The evening report: one short page after the close, sent to Telegram | `tools/evening_report.py` | From 18 Dec, built by itself on trading days (step 68); the alerts send it after their one restart (step 70) |
 | The phone login: a Telegram link, Zerodha's page, done (no laptop) | `tools/kite_web.py`, `deploy/start_day.sh` | Built 25 Dec (step 70); needs the one-time setup in TRADING.md, "Log in from the phone" |
+| The server updates its own code each morning, only once its tests pass (no laptop) | `tools/autoupdate.py` | Built 25 Dec, the holder's yes (step 71); starts after one last `git pull` by hand; off for good once live trading is switched on |
 
 ## The plan from 20 Nov 2026: Market Lab
 
@@ -73,7 +74,7 @@ Nothing has a measured edge. The correct trading output today is **NO TRADE**.
    went out at 12:30 and 16:00 on all three SENSEX Thursdays (10, 17, 24 Dec) and none was answered, so the test is
    at 0 of 110 with 3 days to fill, and the practice ticket has never run (step 69). The holder's reason: the login
    takes the laptop, the AWS console and the terminal. So it now takes a phone: a Telegram link at 08:45, Zerodha's
-   own page, done (step 70; one-time setup first).** A Thursday missed is not lost: it can be filled later from
+   own page, done (step 70; one-time setup first), and new code arrives by itself each morning, tested (step 71).** A Thursday missed is not lost: it can be filled later from
    Dhan's expired-option data, at the cost of a month of Dhan's plan. **Log in before 13:00 on Thursdays** and the
    SENSEX straddle is also paper-traded at live prices, sold at the bid, bought back at the ask (step 64).
    **The development phase has begun (step 65):** at 13:00 on those Thursdays a practice ticket appears on the

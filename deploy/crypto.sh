@@ -40,6 +40,11 @@ fi
 if [ ! -t 1 ] && ! pgrep -f "tools/evening_report.py" >/dev/null; then
   PYTHONPATH=. setsid nohup timeout 300 .venv/bin/python tools/evening_report.py >>logs/evening-report.log 2>&1 </dev/null &
 fi
+# The code's own update (tools/autoupdate.py): it decides for itself (06:30 to 08:30 IST, only a commit whose tests
+# pass, never under the paper runners or a login, never once live trading is switched on). Log: logs/update.log.
+if [ ! -t 1 ] && ! pgrep -f "tools/autoupdate.py" >/dev/null; then
+  PYTHONPATH=. setsid nohup timeout 3600 .venv/bin/python -u tools/autoupdate.py >>logs/update.log 2>&1 </dev/null &
+fi
 if pgrep -f "run_crypto.py live" >/dev/null; then
   [ -t 1 ] && echo "the crypto recorder is running:  tail -5 logs/crypto-live.log"
   exit 0

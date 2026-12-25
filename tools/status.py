@@ -141,6 +141,11 @@ def lines() -> list[str]:
     out.append(f"dashboard: {'serving' if serving else 'not serving'}, last built {built}; Gmail login: tunnel "
                f"{'running' if running('cloudflared') else 'not running'}, {allowed} address(es) allowed")
     try:
+        from tools import autoupdate
+        out.append(autoupdate.line(ROOT))
+    except Exception as exc:                                    # noqa: BLE001 - a status line must not break the rest
+        out.append(f"auto-update: unreadable ({type(exc).__name__})")
+    try:
         out.append(f"free disk: {shutil.disk_usage(ROOT).free / 1e9:.0f} GB")
     except OSError:
         pass
