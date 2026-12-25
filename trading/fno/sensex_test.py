@@ -109,8 +109,10 @@ def status(repo: Path = REPO, now: datetime | None = None, check: bool = True) -
     rj = replay_dir / "journal.jsonl"
     recs = [r for r in Journal(rj, "fno-replay").records() if r["payload"].get("underlying") == "SENSEX"] if rj.exists() else []
     by_day = {}
-    for r in recs:
-        by_day.setdefault(r["payload"]["expiry"], r)                          # each day is written once
+    for r in recs:                          # each day is written once; a result written later (a fill from Dhan's
+        k, have = r["payload"]["expiry"], by_day.get(r["payload"]["expiry"])         # minutes) replaces "missed"
+        if have is None or (have["type"] == "XR_MISSED" and r["type"] in ("XR_TRADE", "XR_NONE")):
+            by_day[k] = r
     unfillable = {r["payload"]["expiry"]: r["payload"].get("why", "") for r in tj.records(("XT_UNFILLABLE",))}
     saved = {date.fromisoformat(k) for k in by_day}
     folder = repo / "state" / "option_minutes" / "SENSEX"

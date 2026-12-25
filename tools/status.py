@@ -12,7 +12,7 @@ import os
 import shutil
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
 
 ROOT = Path(os.environ.get("STATUS_ROOT") or Path(__file__).resolve().parents[1])     # the override is for tests
@@ -49,7 +49,10 @@ def lines() -> list[str]:
     out.append(f"option-buying book: last active {last_asof(sm)}; {len(sx)} trades, net Rs{sum(r['payload']['net'] for r in sx):+,.0f}")
     out.append(f"Kite runners now: {'running' if running('fno explore run') else 'not running'}")
     from trading.fno import straddle_replay
-    rp = straddle_replay.summary(ROOT / "state" / "fno_replay")
+    from market.config import IST
+    now_ = datetime.now(IST)                                    # an expiry day counts once its 15:20 has passed
+    through = now_.date() if now_.time() >= time(15, 20) else now_.date() - timedelta(days=1)
+    rp = straddle_replay.summary(ROOT / "state" / "fno_replay", through=through, minutes=ROOT / "state" / "option_minutes")
     for u, v in (rp["by"] or {"NIFTY": rp}).items():
         out.append(f"expiry straddle, replayed from saved minutes, {u}: {v['trades']} expiry day(s), net Rs{v['net']:+,.0f} "
                    f"(Rs{v['net_cautious']:+,.0f} at the cautious spread); missed {len(v['missed'])}"

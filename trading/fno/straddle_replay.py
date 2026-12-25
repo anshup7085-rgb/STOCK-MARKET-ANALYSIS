@@ -49,6 +49,8 @@ ENTRY_BAR = "12:59"                 # the bar closing at 13:00
 STOP = 0.30
 SPREADS = (0.002, 0.005)
 UNDERLYINGS = ("NIFTY", "SENSEX", "BANKNIFTY", "FINNIFTY", "MIDCPNIFTY")   # NIFTY's folders sit at the top
+CALENDAR_CHECKED = ("NIFTY", "SENSEX")     # their expiry days are known from brain/events.py, so a day with no
+FORWARD_FROM = {"SENSEX": date(2026, 12, 10)}   # save at all is seen too; SENSEX from its forward test's first day
 
 
 def folder_of(minutes: Path, underlying: str) -> Path:
@@ -196,8 +198,26 @@ def run(minutes: Path | None = None, out: Path | None = None, repo: Path | None 
     return written
 
 
-def summary(out: Path | None = None) -> dict:
-    """The replayed record: totals over every index, and the same by index ("by")."""
+def unsaved(recs: list[dict], underlying: str, through: date, cal=None, minutes: Path | None = None) -> list[str]:
+    """Expiry days up to `through` with no record and no saved folder at all: no login in the week before, so
+    run() never saw them. Without this they are missing from the record silently (found 25 Dec 2026: 17, 22
+    and 24 Dec were in no list). From the underlying's first record, or FORWARD_FROM."""
+    from brain import events
+    rows = [r for r in recs if r["payload"].get("underlying", "NIFTY") == underlying]
+    first = FORWARD_FROM.get(underlying) or (min(date.fromisoformat(r["payload"]["expiry"]) for r in rows)
+                                             if rows else None)
+    if first is None or first > through:
+        return []
+    seen = {r["payload"]["expiry"] for r in rows}
+    base = folder_of(minutes or MINUTES, underlying)
+    days = sorted({e.at.date().isoformat() for e in events.expiries(first, through, cal)
+                   if e.event.split()[0] == underlying})
+    return [d for d in days if d not in seen and not (base / d).is_dir()]     # a saved folder is pending, not missed
+
+
+def summary(out: Path | None = None, through: date | None = None, cal=None, minutes: Path | None = None) -> dict:
+    """The replayed record: totals over every index, and the same by index ("by"). With `through`, NIFTY's and
+    SENSEX's expiry days that nothing was saved for are counted as missed too (listed again in "unsaved")."""
     from trading.journal import Journal
     p = (out or OUT) / "journal.jsonl"
     recs = Journal(p, "fno-replay").records() if p.exists() else []
@@ -211,6 +231,13 @@ def summary(out: Path | None = None) -> dict:
 
     out_ = one(recs)
     out_["by"] = {u: one([r for r in recs if r["payload"].get("underlying", "NIFTY") == u]) for u in UNDERLYINGS}
+    if through is not None:
+        for u in CALENDAR_CHECKED:
+            extra = unsaved(recs, u, through, cal, minutes)
+            v = out_["by"][u]
+            v["unsaved"] = extra
+            v["missed"] = sorted(set(v["missed"]) | set(extra))
+            out_["missed"] = sorted(out_["missed"] + extra)
     out_["by"] = {u: v for u, v in out_["by"].items() if v["trades"] or v["missed"]}
     return out_
 

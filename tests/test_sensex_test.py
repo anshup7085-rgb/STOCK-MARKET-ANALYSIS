@@ -102,6 +102,21 @@ def test_days_count_from_the_replay_and_the_verdict_comes_once_at_day_110():
     assert len(tj.records(("XT_VERDICT",))) == 1
 
 
+def test_a_day_marked_missed_counts_once_a_fill_writes_its_result():
+    tmp = _repo(Path(tempfile.mkdtemp()), [0.3] * 40 + [-0.2] * 29)
+    j = Journal(tmp / "state" / "fno_replay" / "journal.jsonl", "fno-replay")
+    days = [d for d, _ in st.expiry_days(date(2027, 3, 1), set(), set(), {2026, 2027})][:3]
+    j.append("XR_MISSED", asof=days[0].isoformat(), underlying="SENSEX", expiry=days[0].isoformat(),
+             why="the expiry day's minutes were not saved (no login that day)")
+    at = datetime.combine(days[2], datetime.min.time(), IST).replace(hour=20)
+    assert st.status(tmp, at)["waiting"][0] == days[0].isoformat()             # missed: still to fill
+    _trade(j, days[0], 0.5)                                                      # the fill, written later
+    _trade(j, days[0], -3.0)                                                     # a second result changes nothing
+    s = st.status(tmp, at)
+    assert s["days"][0]["day"] == days[0].isoformat() and s["days"][0]["R"] == 0.5, s["days"]
+    assert days[0].isoformat() not in s["waiting"]
+
+
 if __name__ == "__main__":
     import sys
     import traceback

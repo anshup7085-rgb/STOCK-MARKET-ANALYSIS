@@ -215,6 +215,12 @@ def replayed(root: Path, day: str) -> dict:
     return out
 
 
+def logged_in(root: Path, day: date) -> bool:
+    """Whether `morning` ran on `day`: it starts the practice run, which marks the day (trading/fno/rehearsal.py)."""
+    from tools.telegram_alert import _marker
+    return _marker(root / "state" / "rehearsal", day) is not None
+
+
 def paper(root: Path, day: date, cal=None) -> list[str]:
     d = day.isoformat()
     lines = []
@@ -235,7 +241,10 @@ def paper(root: Path, day: date, cal=None) -> list[str]:
     got = replayed(root, d)
     for u in expiring(day, cal):
         r = got.get(u)
-        if r is None:
+        if r is None and not logged_in(root, day):
+            lines.append(f"{u} expiry today: MISSED, no login today, so its option minutes were not saved."
+                         + (" The forward test must fill it from Dhan later." if u == "SENSEX" else ""))
+        elif r is None:
             lines.append(f"{u} expiry today: the straddle replay is not written yet.")
         elif r["type"] == "XR_TRADE":
             p = r["payload"]
@@ -320,6 +329,7 @@ def telegram_text(r: dict) -> str:
              f"{r['headline']}. {r['patterns'][0][1]}",
              r["patterns"][3][1].replace(" Reasons not checked.", ""),
              *r["paper"][:2],
+             *[x for x in r["paper"][2:] if "expiry" in x],
              f"System: {r['verdict']} ({r['why']})."]
     if r["next"]:
         lines.append("Next: " + "; ".join(r["next"]) + ". Run `morning` before 12:30 on those days.")
@@ -434,7 +444,7 @@ def reason_to_wait(now: datetime, cal, out: Path = OUT, root: Path = REPO) -> st
         return f"builds between {FROM:%H:%M} and {UNTIL:%H:%M}"
     if (out / f"{day}.json").exists():
         return "already built today"
-    if now.time() < EXPIRY_WAIT:
+    if now.time() < EXPIRY_WAIT and logged_in(root, day):     # no login: no replay is coming
         due = [u for u in expiring(day, cal) if u not in replayed(root, day.isoformat())]
         if due:
             return f"waiting until {EXPIRY_WAIT:%H:%M} for the {', '.join(due)} straddle replay"

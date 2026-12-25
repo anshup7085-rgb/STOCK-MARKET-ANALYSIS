@@ -132,8 +132,25 @@ def test_the_paper_result_and_the_what_if_come_from_the_journals():
     assert er.paper(_root(), DAY, load_calendar())[0].startswith("Paper today: no trades")
 
 
+def _logged_in(root: Path, day: date) -> None:
+    p = root / "state" / "rehearsal" / "today.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"day": day.isoformat(), "ticket": True, "why": "a ticket at 13:00"}))
+
+
+def test_an_expiry_day_with_no_login_is_reported_missed_without_waiting():
+    cal, root, out = load_calendar(), _root(), _root()
+    assert er.reason_to_wait(_now(THU, 15, 50), cal, out, root) is None          # no replay is coming
+    got = [x for x in er.paper(root, THU, cal) if x.startswith("SENSEX")]
+    assert got == ["SENSEX expiry today: MISSED, no login today, so its option minutes were not saved. "
+                   "The forward test must fill it from Dhan later."], got
+    r = er.build(THU, Feed(THU), root, cal, _now(THU, 16))
+    assert "SENSEX expiry today: MISSED" in r["telegram"], r["telegram"]
+
+
 def test_an_expiry_day_waits_for_the_replay_then_reports_it():
     cal, root, out = load_calendar(), _root(), _root()
+    _logged_in(root, THU)
     assert er.reason_to_wait(_now(THU, 16, 0), cal, out, root).startswith("waiting until 17:00 for the SENSEX")
     assert er.reason_to_wait(_now(THU, 17, 0), cal, out, root) is None           # builds without it after 17:00
     assert any("not written yet" in x for x in er.paper(root, THU, cal))

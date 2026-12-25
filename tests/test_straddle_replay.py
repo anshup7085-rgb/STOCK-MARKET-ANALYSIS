@@ -129,6 +129,22 @@ def test_sensex_thursdays_are_replayed_beside_nifty_with_their_own_lot():
         assert s["by"]["NIFTY"]["missed"] == ["2026-12-08"] and s["trades"] == 1
 
 
+def test_expiry_days_with_nothing_saved_are_counted_missed_from_the_calendar():
+    with tempfile.TemporaryDirectory() as d:
+        root = Path(d)
+        _write(root / "min" / "2026-12-01", date(2026, 12, 1))               # replayed
+        _write(root / "min" / "2026-12-22", date(2026, 12, 22))              # saved, not yet replayed: pending
+        sr.run(root / "min", root / "out", root, log=lambda *a: None, now=AFTER)
+        plain = sr.summary(root / "out")
+        assert plain["by"]["NIFTY"]["missed"] == [] and "SENSEX" not in plain["by"]   # as before, without `through`
+        s = sr.summary(root / "out", through=date(2026, 12, 24), minutes=root / "min")
+        assert s["by"]["NIFTY"]["unsaved"] == ["2026-12-08", "2026-12-15"], s["by"]["NIFTY"]
+        assert s["by"]["NIFTY"]["missed"] == ["2026-12-08", "2026-12-15"] and s["by"]["NIFTY"]["trades"] == 1
+        assert s["by"]["SENSEX"]["missed"] == ["2026-12-10", "2026-12-17", "2026-12-24"], s["by"]["SENSEX"]
+        early = sr.summary(root / "out", through=date(2026, 12, 9), minutes=root / "min")
+        assert early["by"]["NIFTY"]["missed"] == ["2026-12-08"] and "SENSEX" not in early["by"]
+
+
 def test_the_lot_comes_from_the_manifest_else_the_days_exchange_lot():
     assert sr.lot_for("SENSEX", date(2026, 12, 10), {"files": {"a": {"lot": 20}, "b": {"lot": 20}}}) == 20
     assert sr.lot_for("SENSEX", date(2026, 12, 31), {}) == 20

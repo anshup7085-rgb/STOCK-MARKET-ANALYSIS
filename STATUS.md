@@ -68,7 +68,9 @@ Nothing has a measured edge. The correct trading output today is **NO TRADE**.
 
 1. **The expiry-day straddle, followed forward on paper**, **replayed from saved minutes** (`trading/fno/straddle_replay.py`,
    step 54): a login at any time on the expiry day is enough for that day's record. **Log in every Tuesday (NIFTY) and
-   every Thursday (SENSEX, the forward test, step 63).** A Thursday missed is not lost: it can be filled later from
+   every Thursday (SENSEX, the forward test, step 63).** **25 Dec: no login since 8 Dec. The Telegram reminders
+   went out at 12:30 and 16:00 on all three SENSEX Thursdays (10, 17, 24 Dec) and none was answered, so the test is
+   at 0 of 110 with 3 days to fill, and the practice ticket has never run (step 69).** A Thursday missed is not lost: it can be filled later from
    Dhan's expired-option data, at the cost of a month of Dhan's plan. **Log in before 13:00 on Thursdays** and the
    SENSEX straddle is also paper-traded at live prices, sold at the bid, bought back at the ask (step 64).
    **The development phase has begun (step 65):** at 13:00 on those Thursdays a practice ticket appears on the
